@@ -1,0 +1,201 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// Every table enables RLS with no policies: Supabase's public REST API (anon/publishable key) gets nothing.
+// The server connects as the postgres role, which bypasses RLS. Supabase Auth handles sign-in only.
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Officers
+// ---------------------------------------------------------------------------------------------
+
+export const CLUB_ROLES = ["president", "researcher", "treasurer", "content_creator", "marketing", "events"] as const;
+export const clubRole = pgEnum("club_role", CLUB_ROLES);
+
+/** The allowlist. Only active officers can sign in; matched on email (lowercase @ncsu.edu). */
+export const officers = pgTable(
+  "officers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    roles: clubRole("roles").array().notNull().default(sql`'{}'::club_role[]`),
+    /** Lets triage match @mentions and message authors to an officer. */
+    discordUserId: text("discord_user_id"),
+    /** Can edit the officer list. The president, plus anyone they choose. */
+    isAdmin: boolean("is_admin").notNull().default(false),
+    /** Inactive officers keep their history but can't sign in or be assigned. */
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("officers_email_uq").on(sql`lower(${t.email})`),
+    uniqueIndex("officers_discord_uq").on(t.discordUserId),
+  ],
+).enableRLS();
+
+// ---------------------------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------------------------
+
+export const TASK_STATUSES = ["todo", "doing", "blocked", "done", "dismissed"] as const;
+export const TASK_SOURCES = ["manual", "discord"] as const;
+export const taskStatus = pgEnum("task_status", TASK_STATUSES);
+export const taskSource = pgEnum("task_source", TASK_SOURCES);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    status: taskStatus("status").notNull().default("todo"),
+    /** The role that owns it. Set even when nobody specific is assigned ("can someone book the room" → events). */
+    role: clubRole("role"),
+    assigneeId: uuid("assignee_id").references(() => officers.id, { onDelete: "set null" }),
+    /** Defaults to the next Tuesday officer meeting when the source gives no date. */
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    dueAllDay: boolean("due_all_day").notNull().default(false),
+    source: taskSource("source").notNull().default("manual"),
+    /** Stable id in the source (Discord message id); (source, source_ref) is unique. */
+    sourceRef: text("source_ref"),
+    /** Link back to the original message. */
+    sourceUrl: text("source_url"),
+    createdById: uuid("created_by_id").references(() => officers.id, { onDelete: "set null" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("tasks_source_ref_uq").on(t.source, t.sourceRef),
+    index("tasks_status_due_idx").on(t.status, t.dueAt),
+    index("tasks_role_idx").on(t.role, t.status),
+    index("tasks_assignee_idx").on(t.assigneeId, t.status),
+  ],
+).enableRLS();
+
+/** Comments and history on a task, from officers or the bot. */
+export const taskActivity = pgTable(
+  "task_activity",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    /** Officer who wrote it; null for the bot. */
+    officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("task_activity_task_idx").on(t.taskId, t.createdAt)],
+).enableRLS();
+
+// ---------------------------------------------------------------------------------------------
+// Triage: captures in, suggested actions out
+// ---------------------------------------------------------------------------------------------
+
+export const CAPTURE_SOURCES = ["discord_channel", "manual"] as const;
+export const CAPTURE_STATUSES = ["pending", "processing", "done", "failed"] as const;
+export const ACTION_TYPES = ["create_task", "update_task", "add_note", "ignore"] as const;
+export const ACTION_STATUSES = ["proposed", "applied", "rejected", "undone", "skipped"] as const;
+
+export const captureSource = pgEnum("capture_source", CAPTURE_SOURCES);
+export const captureStatus = pgEnum("capture_status", CAPTURE_STATUSES);
+export const actionType = pgEnum("action_type", ACTION_TYPES);
+export const actionStatus = pgEnum("action_status", ACTION_STATUSES);
+
+/** Raw input waiting for triage: Discord messages saved by the poller. The nightly worker processes pending ones. */
+export const captures = pgTable(
+  "captures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    source: captureSource("source").notNull(),
+    /** Stable id in the source (Discord message id); dedupes repeat polls. */
+    externalRef: text("external_ref"),
+    /** Display name of the author. */
+    author: text("author"),
+    authorDiscordId: text("author_discord_id"),
+    /** Human-readable origin: "#officers". */
+    context: text("context"),
+    text: text("text").notNull(),
+    url: text("url"),
+    status: captureStatus("status").notNull().default("pending"),
+    /** The bot's one-line summary of what it suggested. */
+    summary: text("summary"),
+    error: text("error"),
+    /** When the message was posted (not when it was saved). */
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("captures_source_ref_uq").on(t.source, t.externalRef),
+    index("captures_status_idx").on(t.status, t.createdAt),
+  ],
+).enableRLS();
+
+/**
+ * One suggestion from the bot. Starts as "proposed"; an officer accepts (→ applied), edits then accepts,
+ * or dismisses (→ rejected). Applied actions keep a snapshot so they can be undone.
+ */
+export const agentActions = pgTable(
+  "agent_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    captureId: uuid("capture_id")
+      .notNull()
+      .references(() => captures.id, { onDelete: "cascade" }),
+    type: actionType("type").notNull(),
+    status: actionStatus("status").notNull().default("proposed"),
+    confidence: text("confidence").notNull(),
+    rationale: text("rationale").notNull(),
+    /** The task this action created or changed. Null until applied, and for ignores. */
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    /** What the bot suggested (validated fields). */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    /** Task columns before the change, for undo. Null when the action created the task. */
+    before: jsonb("before").$type<Record<string, unknown> | null>(),
+    /** Activity row added by add_note, for undo. */
+    activityId: uuid("activity_id"),
+    /** Officer who accepted, edited, dismissed, or undid it. */
+    resolvedById: uuid("resolved_by_id").references(() => officers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("agent_actions_status_idx").on(t.status, t.createdAt),
+    index("agent_actions_capture_idx").on(t.captureId),
+  ],
+).enableRLS();
+
+/** Per-collector cursor, e.g. the last Discord message id read in #officers. */
+export const syncState = pgTable("sync_state", {
+  key: text("key").primaryKey(),
+  cursor: text("cursor"),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  meta: jsonb("meta").$type<Record<string, unknown>>(),
+}).enableRLS();
+
+export type ClubRole = (typeof CLUB_ROLES)[number];
+export type Officer = typeof officers.$inferSelect;
+export type NewOfficer = typeof officers.$inferInsert;
+export type Task = typeof tasks.$inferSelect;
+export type NewTask = typeof tasks.$inferInsert;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export type TaskActivity = typeof taskActivity.$inferSelect;
+export type Capture = typeof captures.$inferSelect;
+export type AgentAction = typeof agentActions.$inferSelect;
+export type ActionType = (typeof ACTION_TYPES)[number];

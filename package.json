@@ -1,11 +1,13 @@
 {
   "name": "operations",
   "private": true,
-  "workspaces": ["apps/*"],
+  "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "dev": "npm run dev -w @operations/web",
-    "build": "npm run build -w @operations/web",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "build": "npm run build -w @operations/core && npm run build -w @operations/web",
+    "typecheck": "npm run build -w @operations/core && npm run typecheck --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @operations/core",
+    "db:migrate": "npm run db:migrate -w @operations/core"
   },
   "devDependencies": {
     "typescript": "5.9.3",
