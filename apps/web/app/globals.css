@@ -1,0 +1,6 @@
+:root { --bg: #f7f7f5; --text: #1d1d1b; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #141413; --text: #ecebe6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 80px; }

@@ -1,0 +1,13 @@
+node_modules/
+.next/
+dist/
+out/
+.env
+.env.*
+.vercel/
+*.tsbuildinfo
+.DS_Store
+coverage/
+.env*
+!.env.example
+supabase/.temp/

@@ -1,0 +1,15 @@
+{
+  "name": "operations",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @operations/web",
+    "build": "npm run build -w @operations/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "^24"
+  },
+  "engines": { "node": ">=22" }
+}
