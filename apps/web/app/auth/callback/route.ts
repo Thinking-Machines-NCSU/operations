@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkDiscord, checkGitHub } from "@/lib/access";
 import { recordSignIn } from "@/lib/auth";
+import { appUrl } from "@/lib/origin";
 import { createSupabase } from "@/lib/supabase/server";
 
 /**
@@ -8,8 +9,8 @@ import { createSupabase } from "@/lib/supabase/server";
  * now) to confirm GitHub team or Discord role membership. Anyone who fails is signed out.
  */
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
-  const fail = (error: string) => NextResponse.redirect(new URL(`/login?error=${error}`, origin));
+  const { searchParams } = request.nextUrl;
+  const fail = async (error: string) => NextResponse.redirect(await appUrl(`/login?error=${error}`));
   const code = searchParams.get("code");
   if (!code) return fail("oauth");
 
@@ -37,5 +38,5 @@ export async function GET(request: NextRequest) {
     await supabase.auth.signOut();
     return fail(result.ok ? "not_officer" : result.error);
   }
-  return NextResponse.redirect(new URL("/", origin));
+  return NextResponse.redirect(await appUrl("/"));
 }

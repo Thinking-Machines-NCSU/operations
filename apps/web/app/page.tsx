@@ -1,4 +1,5 @@
 import { requireOfficer } from "@/lib/auth";
+import { BASE_PATH } from "@/lib/paths";
 
 const ROLE_LABELS: Record<string, string> = {
   president: "President",
@@ -16,7 +17,7 @@ export default async function Home() {
     <main>
       <header className="top">
         <h1>Operations</h1>
-        <form action="/auth/signout" method="post">
+        <form action={`${BASE_PATH}/auth/signout`} method="post">
           <button type="submit">Sign out</button>
         </form>
       </header>

@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
-import { getOrigin } from "@/lib/origin";
+import { appUrl } from "@/lib/origin";
 import { createSupabase } from "@/lib/supabase/server";
 
 // Extra scopes let the callback check membership with the user's own token:
@@ -11,7 +11,7 @@ async function signIn(provider: keyof typeof SCOPES) {
   const supabase = await createSupabase();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
-    options: { redirectTo: `${await getOrigin()}/auth/callback?provider=${provider}`, scopes: SCOPES[provider] },
+    options: { redirectTo: (await appUrl(`/auth/callback?provider=${provider}`)).toString(), scopes: SCOPES[provider] },
   });
   if (error || !data.url) redirect("/login?error=oauth");
   redirect(data.url);
