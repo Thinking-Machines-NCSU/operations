@@ -157,6 +157,8 @@ export const captures = pgTable(
     /** Display name of the author. */
     author: text("author"),
     authorDiscordId: text("author_discord_id"),
+    /** Discord channel id, for grouping and links. */
+    channelId: text("channel_id"),
     /** Human-readable origin: "#officers". */
     context: text("context"),
     text: text("text").notNull(),
@@ -210,6 +212,74 @@ export const agentActions = pgTable(
   ],
 ).enableRLS();
 
+// ---------------------------------------------------------------------------------------------
+// Test runs (/ops/test): replay saved messages through the agent into a sandbox. Never touches tasks.
+// ---------------------------------------------------------------------------------------------
+
+export const TEST_RUN_STATUSES = ["running", "done", "failed"] as const;
+export const testRunStatus = pgEnum("test_run_status", TEST_RUN_STATUSES);
+export const TEST_ITEM_KINDS = ["task", "event", "memory"] as const;
+export const testItemKind = pgEnum("test_item_kind", TEST_ITEM_KINDS);
+
+export type TestStep = {
+  /** Which batch (day) this step belongs to, e.g. "2026-11-10". */
+  batch: string;
+  /** Assistant text and any reasoning the model returned. */
+  text?: string;
+  reasoning?: string;
+  toolCalls?: { name: string; args: unknown; result: string }[];
+  usage?: { input: number; output: number; cachedInput?: number };
+  error?: string;
+};
+
+export const testRuns = pgTable("test_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  status: testRunStatus("status").notNull().default("running"),
+  model: text("model").notNull(),
+  channelIds: text("channel_ids").array().notNull(),
+  fromDate: text("from_date").notNull(),
+  toDate: text("to_date").notNull(),
+  /** Messages processed per batch, so the page can show progress. */
+  messageCount: jsonb("message_count").$type<Record<string, number>>(),
+  steps: jsonb("steps").$type<TestStep[]>().notNull().default(sql`'[]'::jsonb`),
+  usage: jsonb("usage").$type<{ input: number; output: number; cachedInput: number }>(),
+  error: text("error"),
+  createdById: uuid("created_by_id").references(() => officers.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}).enableRLS();
+
+/** What the agent built during a test run: tasks, events, and remembered facts, each tied to its sources. */
+export const testItems = pgTable(
+  "test_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => testRuns.id, { onDelete: "cascade" }),
+    kind: testItemKind("kind").notNull(),
+    /** Short id the agent uses to refer to it (t1, e2, f3). */
+    ref: text("ref").notNull(),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    role: clubRole("role"),
+    assignee: text("assignee"),
+    /** Task due date or event date, YYYY-MM-DD. */
+    date: text("date"),
+    startTime: text("start_time"),
+    endTime: text("end_time"),
+    location: text("location"),
+    done: boolean("done").notNull().default(false),
+    /** Capture ids of the messages this item came from (every create/update appends). */
+    sourceIds: uuid("source_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** Day batch that created it. */
+    createdInBatch: text("created_in_batch"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("test_items_run_ref_uq").on(t.runId, t.ref)],
+).enableRLS();
+
 /** Per-collector cursor, e.g. the last Discord message id read in #officers. */
 export const syncState = pgTable("sync_state", {
   key: text("key").primaryKey(),
@@ -230,3 +300,5 @@ export type TaskActivity = typeof taskActivity.$inferSelect;
 export type Capture = typeof captures.$inferSelect;
 export type AgentAction = typeof agentActions.$inferSelect;
 export type ActionType = (typeof ACTION_TYPES)[number];
+export type TestRun = typeof testRuns.$inferSelect;
+export type TestItem = typeof testItems.$inferSelect;

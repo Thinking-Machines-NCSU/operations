@@ -1,0 +1,62 @@
+import { testRuns } from "@operations/core";
+import { desc } from "drizzle-orm";
+import Link from "next/link";
+import { requireAdmin } from "@/lib/admin";
+import { CLUB_CHANNELS } from "@/lib/agent/test-run";
+import { getDb } from "@/lib/db";
+import { startTestRun } from "./actions";
+
+const ERRORS: Record<string, string> = {
+  input: "Pick at least one channel and a valid date range.",
+  range: "Keep the range to 31 days or less.",
+};
+
+export default async function TestPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  await requireAdmin();
+  const { error } = await searchParams;
+  const runs = await getDb().select().from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
+  const today = new Date().toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
+
+  return (
+    <main>
+      <header className="top">
+        <h1>Test runs</h1>
+        <Link href="/">Home</Link>
+      </header>
+      <p className="muted">
+        Replay a stretch of Discord through the agent, one day at a time. Results go to a sandbox, never the real task list.
+      </p>
+      {error && <p className="error" role="alert">{ERRORS[error] ?? "Something was off. Try again."}</p>}
+
+      <form action={startTestRun} className="card run-form">
+        <fieldset>
+          <legend>Channels</legend>
+          {Object.entries(CLUB_CHANNELS).map(([id, name]) => (
+            <label key={id}><input type="checkbox" name="channel" value={id} defaultChecked /> {name}</label>
+          ))}
+        </fieldset>
+        <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
+        <label>To <input type="date" name="to" defaultValue={today} required /></label>
+        <button type="submit" className="primary">Run</button>
+      </form>
+
+      <h2>Past runs</h2>
+      {runs.length === 0 && <p className="muted">None yet.</p>}
+      <ul className="runs">
+        {runs.map((r) => (
+          <li key={r.id}>
+            <Link href={`/test/${r.id}`}>
+              {r.fromDate} → {r.toDate}
+            </Link>{" "}
+            <span className={`status ${r.status}`}>{r.status}</span>{" "}
+            <span className="muted small">
+              {r.model} · {r.channelIds.map((c) => CLUB_CHANNELS[c] ?? c).join(", ")}
+              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireOfficer } from "@/lib/auth";
 import { BASE_PATH } from "@/lib/paths";
 
@@ -26,6 +27,7 @@ export default async function Home() {
         {roles && <span className="muted"> · {roles}</span>}
       </p>
       <p className="muted">The task board is coming next.</p>
+      {officer.isAdmin && <p><Link href="/test">Test runs</Link> <span className="muted small">· replay Discord through the agent</span></p>}
     </main>
   );
 }
