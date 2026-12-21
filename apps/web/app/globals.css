@@ -4,3 +4,11 @@
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px 80px; }
+:root { --muted: #6b6b66; --line: #e6e5e0; --surface: #fff; --accent: #3b5bdb; --danger: #c92a2a; }
+@media (prefers-color-scheme: dark) { :root { --muted: #9a9993; --line: #2e2e2b; --surface: #1d1d1b; --accent: #7c95f5; --danger: #ff6b6b; } }
+.muted { color: var(--muted); }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 12px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.login { max-width: 360px; padding-top: 18vh; }
+.error { color: var(--danger); }

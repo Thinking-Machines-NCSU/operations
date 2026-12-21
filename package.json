@@ -1,17 +1,23 @@
 {
   "name": "operations",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @operations/web",
     "build": "npm run build -w @operations/core && npm run build -w @operations/web",
     "typecheck": "npm run build -w @operations/core && npm run typecheck --workspaces --if-present",
     "db:generate": "npm run db:generate -w @operations/core",
-    "db:migrate": "npm run db:migrate -w @operations/core"
+    "db:migrate": "npm run db:migrate -w @operations/core",
+    "officer:add": "node --env-file=.env.local scripts/add-officer.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",
     "@types/node": "^24"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

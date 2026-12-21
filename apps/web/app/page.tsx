@@ -1,8 +1,30 @@
-export default function Home() {
+import { requireOfficer } from "@/lib/auth";
+
+const ROLE_LABELS: Record<string, string> = {
+  president: "President",
+  researcher: "Researcher",
+  treasurer: "Treasurer",
+  content_creator: "Content Creator",
+  marketing: "Marketing/Outreach",
+  events: "Events",
+};
+
+export default async function Home() {
+  const officer = await requireOfficer();
+  const roles = officer.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ");
   return (
     <main>
-      <h1>Operations</h1>
-      <p>Club tasks for Thinking Machines officers. Sign-in and the task board are coming next.</p>
+      <header className="top">
+        <h1>Operations</h1>
+        <form action="/auth/signout" method="post">
+          <button type="submit">Sign out</button>
+        </form>
+      </header>
+      <p>
+        Signed in as <strong>{officer.name}</strong>
+        {roles && <span className="muted"> · {roles}</span>}
+      </p>
+      <p className="muted">The task board is coming next.</p>
     </main>
   );
 }
