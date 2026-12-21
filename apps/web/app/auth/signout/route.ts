@@ -6,7 +6,7 @@ async function signOut(request: NextRequest) {
   await supabase.auth.signOut();
   const error = request.nextUrl.searchParams.get("error");
   const url = new URL("/login", request.nextUrl.origin);
-  if (error === "not_officer" || error === "not_ncsu") url.searchParams.set("error", error);
+  if (error === "not_officer" || error === "reverify") url.searchParams.set("error", error);
   return NextResponse.redirect(url, { status: 303 });
 }
 

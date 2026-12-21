@@ -15,7 +15,7 @@ Zach's personal Workspace stays separate. Later it can pull in the club tasks as
 | Topic | Choice | Why |
 |---|---|---|
 | Code | New repo, ideally in a club GitHub org | Future officers can own it after current officers graduate |
-| Sign-in | Google sign-in, @ncsu.edu accounts only, plus an officer allowlist | Everyone has an NC State account |
+| Sign-in | GitHub (member of the org's `officers` team) by default; Discord (Officer role in the club server) for officers without GitHub | The club email is an @ncsu.edu alias, so no club-owned Google Cloud project. Access is managed where the club already manages people |
 | Hosting | New Vercel project + new Supabase project (free plans) | Club data stays apart from personal data and is easy to hand over |
 | Stack | Same as Workspace: Next.js, Drizzle, Postgres, TypeScript | Lets us copy proven code |
 | First feature | Discord #officers → club tasks | The bot already reads the channel |
@@ -28,8 +28,8 @@ Zach's personal Workspace stays separate. Later it can pull in the club tasks as
 
 ## Version 1 scope
 
-1. **Sign-in.** Google sign-in through Supabase Auth. The server rejects anyone whose email is not @ncsu.edu or not on the officer list.
-2. **Officers.** Each officer has a name, NC State email, one or more roles, and a Discord user id (so the bot can match names and mentions). The president edits the list in the app.
+1. **Sign-in.** Supabase Auth with GitHub or Discord. At sign-in, the app checks GitHub team membership (`read:org`) or the Discord Officer role (`guilds.members.read`) with the user's own token. Membership is re-checked by signing in again after 7 days; deactivating an officer in the app blocks them immediately.
+2. **Officers.** A row is created on first sign-in, holding name, GitHub and/or Discord ids, roles, and an admin flag. The Discord id lets the bot match names and mentions. Admins set roles in the app (`npm run officer` until then).
 3. **Discord capture.** Copy the poller from Workspace (`apps/web/app/api/collect/discord/route.ts`, `lib/discord.ts`). It reads #officers every 10 minutes and saves new messages as pending captures.
 4. **Triage.** Copy the triage core from Workspace (`packages/core/src/triage.ts`) and change the prompt for club work:
    - Is this a task, a decision, an event, or nothing?
@@ -66,15 +66,15 @@ Email, Calendar, Docs, Instagram, LinkedIn, website, Linktree, the Tuesday agend
 ## Before building
 
 - [ ] Create a club GitHub org (or choose the repo owner).
-- [ ] Choose who owns the Vercel and Supabase accounts. A club Google account is best, so the club keeps access when officers change.
-- [ ] Create a Google Cloud OAuth client for sign-in. Check that NC State's Google Workspace allows sign-in to outside apps.
+- [x] Vercel and Supabase accounts on the club email.
+- [ ] Create the GitHub OAuth app (org-owned) and the Discord OAuth redirect; turn both providers on in Supabase.
 - [ ] Get the officer list: name, NC State email, role(s), Discord user id.
 - [x] VCL: API key, boot service, internet access, timeouts, and acceptable use confirmed.
 - [ ] VCL: prove that we can build and reserve a custom image with Ollama and the model baked in.
 
 ## Build order
 
-1. Repo, Vercel project, Supabase project, Google sign-in, officer allowlist.
+1. Repo, Vercel project, Supabase project, GitHub/Discord sign-in.
 2. Schema: officers, tasks, captures, agent actions. Migrations.
 3. Board UI and manual task entry.
 4. Discord poller (copy from Workspace), pointed at #officers.

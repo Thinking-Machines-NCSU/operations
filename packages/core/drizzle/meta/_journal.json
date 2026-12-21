@@ -8,6 +8,20 @@
       "when": 1797625649331,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797881262155,
+      "tag": "0001_officer_identities",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797881327704,
+      "tag": "0002_officer_auth_users",
+      "breakpoints": true
     }
   ]
 }

@@ -11,7 +11,7 @@
     "typecheck": "npm run build -w @operations/core && npm run typecheck --workspaces --if-present",
     "db:generate": "npm run db:generate -w @operations/core",
     "db:migrate": "npm run db:migrate -w @operations/core",
-    "officer:add": "node --env-file=.env.local scripts/add-officer.mjs"
+    "officer": "node --env-file=.env.local scripts/officer.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",

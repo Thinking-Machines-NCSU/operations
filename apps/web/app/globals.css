@@ -12,3 +12,5 @@ button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(-
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .login { max-width: 360px; padding-top: 18vh; }
 .error { color: var(--danger); }
+.small { font-size: 13px; }
+a { color: var(--accent); }

@@ -25,26 +25,56 @@ const timestamps = {
 export const CLUB_ROLES = ["president", "researcher", "treasurer", "content_creator", "marketing", "events"] as const;
 export const clubRole = pgEnum("club_role", CLUB_ROLES);
 
-/** The allowlist. Only active officers can sign in; matched on email (lowercase @ncsu.edu). */
+/**
+ * One row per officer. Access comes from GitHub (member of the org's officers team) or Discord (Officer role
+ * in the club server), checked at every sign-in; the row is created on first sign-in. Setting active = false
+ * blocks someone immediately, even if they're still on the team or have the role.
+ */
 export const officers = pgTable(
   "officers",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    email: text("email").notNull(),
+    /** Contact email, if known. Not used for sign-in. */
+    email: text("email"),
     roles: clubRole("roles").array().notNull().default(sql`'{}'::club_role[]`),
-    /** Lets triage match @mentions and message authors to an officer. */
+    /** GitHub numeric user id (stable across username changes). */
+    githubUserId: text("github_user_id"),
+    githubLogin: text("github_login"),
+    /** Discord user id. Also lets triage match @mentions and message authors to an officer. */
     discordUserId: text("discord_user_id"),
-    /** Can edit the officer list. The president, plus anyone they choose. */
+    avatarUrl: text("avatar_url"),
+    /** Can manage officers' roles and access in the app. */
     isAdmin: boolean("is_admin").notNull().default(false),
     /** Inactive officers keep their history but can't sign in or be assigned. */
     active: boolean("active").notNull().default(true),
+    /** Last time GitHub team or Discord role membership was confirmed. Sessions older than this re-check. */
+    accessVerifiedAt: timestamp("access_verified_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("officers_email_uq").on(sql`lower(${t.email})`),
+    uniqueIndex("officers_github_uq").on(t.githubUserId),
     uniqueIndex("officers_discord_uq").on(t.discordUserId),
   ],
+).enableRLS();
+
+/**
+ * Which Supabase Auth user is which officer. Written by the OAuth callback after the membership check, read on
+ * every request by the session's verified user id (JWT sub). Not derived from user_metadata, which users can edit.
+ * An officer can have more than one (GitHub and Discord sign-ins with different emails).
+ */
+export const officerAuthUsers = pgTable(
+  "officer_auth_users",
+  {
+    authUserId: uuid("auth_user_id").primaryKey(),
+    officerId: uuid("officer_id")
+      .notNull()
+      .references(() => officers.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("officer_auth_users_officer_idx").on(t.officerId)],
 ).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
@@ -192,6 +222,7 @@ export const syncState = pgTable("sync_state", {
 export type ClubRole = (typeof CLUB_ROLES)[number];
 export type Officer = typeof officers.$inferSelect;
 export type NewOfficer = typeof officers.$inferInsert;
+export type OfficerAuthUser = typeof officerAuthUsers.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type NewTask = typeof tasks.$inferInsert;
 export type TaskStatus = (typeof TASK_STATUSES)[number];

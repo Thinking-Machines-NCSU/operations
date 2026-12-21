@@ -14,5 +14,3 @@ export const env = {
   get tz() { return process.env.CLUB_TIMEZONE || "America/New_York"; },
 };
 
-/** Only NC State Google accounts can sign in. */
-export const ALLOWED_EMAIL_DOMAIN = "ncsu.edu";

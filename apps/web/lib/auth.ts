@@ -1,39 +1,79 @@
 import "server-only";
-import { officers, type Officer } from "@operations/core";
-import { and, eq, sql } from "drizzle-orm";
+import { officerAuthUsers, officers, type Officer } from "@operations/core";
+import { eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { access, type VerifiedIdentity } from "./access";
 import { getDb } from "./db";
-import { ALLOWED_EMAIL_DOMAIN } from "./env";
 import { createSupabase } from "./supabase/server";
 
-export type SignInError = "not_ncsu" | "not_officer" | "oauth" | "signed_out";
-
-/** Why an email can't sign in, or null if it can. Shared by the OAuth callback and every page check. */
-export async function checkEmail(email: string | undefined | null): Promise<{ officer: Officer } | { error: SignInError }> {
-  const e = email?.trim().toLowerCase();
-  if (!e || !e.endsWith(`@${ALLOWED_EMAIL_DOMAIN}`)) return { error: "not_ncsu" };
-  const [officer] = await getDb()
-    .select()
-    .from(officers)
-    .where(and(eq(sql`lower(${officers.email})`, e), eq(officers.active, true)))
-    .limit(1);
-  return officer ? { officer } : { error: "not_officer" };
+/**
+ * After a confirmed GitHub-team or Discord-role check: find or create the officer, record that this Supabase
+ * user is them, and stamp the verification time. Returns null if an admin has deactivated the officer.
+ */
+export async function recordSignIn(authUserId: string, id: VerifiedIdentity): Promise<Officer | null> {
+  const db = getDb();
+  const idColumn = id.provider === "github" ? officers.githubUserId : officers.discordUserId;
+  return db.transaction(async (tx) => {
+    let [officer] = await tx.select().from(officers).where(eq(idColumn, id.providerUserId)).limit(1);
+    // Same person signing in with the other provider: link by email when both report the same one.
+    if (!officer && id.email) {
+      [officer] = await tx.select().from(officers).where(eq(sql`lower(${officers.email})`, id.email.toLowerCase())).limit(1);
+    }
+    const providerFields =
+      id.provider === "github"
+        ? { githubUserId: id.providerUserId, githubLogin: id.login ?? null }
+        : { discordUserId: id.providerUserId };
+    const now = new Date();
+    if (officer) {
+      if (!officer.active) return null;
+      [officer] = await tx
+        .update(officers)
+        .set({ ...providerFields, avatarUrl: id.avatarUrl ?? officer.avatarUrl, email: officer.email ?? id.email ?? null, accessVerifiedAt: now, updatedAt: now })
+        .where(eq(officers.id, officer.id))
+        .returning();
+    } else {
+      [officer] = await tx
+        .insert(officers)
+        .values({ name: id.name, email: id.email ?? null, avatarUrl: id.avatarUrl ?? null, ...providerFields, accessVerifiedAt: now })
+        .returning();
+    }
+    if (!officer) throw new Error("officer upsert returned nothing");
+    await tx
+      .insert(officerAuthUsers)
+      .values({ authUserId, officerId: officer.id, provider: id.provider })
+      .onConflictDoUpdate({ target: officerAuthUsers.authUserId, set: { officerId: officer.id, provider: id.provider } });
+    return officer;
+  });
 }
 
-/** The signed-in officer, or null. Verifies the session JWT and re-checks the allowlist on every request. */
-export const getOfficer = cache(async (): Promise<Officer | null> => {
+type SessionState = { officer: Officer } | { officer: null; reason: "signed_out" | "not_officer" | "reverify" };
+
+/** Verifies the session JWT, then looks up the officer by the verified user id. Cached per request. */
+export const getSession = cache(async (): Promise<SessionState> => {
   const supabase = await createSupabase();
   const { data } = await supabase.auth.getClaims();
-  const email = data?.claims?.email as string | undefined;
-  if (!email) return null;
-  const result = await checkEmail(email);
-  return "officer" in result ? result.officer : null;
+  const sub = data?.claims?.sub;
+  if (!sub) return { officer: null, reason: "signed_out" };
+  const [row] = await getDb()
+    .select({ officer: officers })
+    .from(officerAuthUsers)
+    .innerJoin(officers, eq(officers.id, officerAuthUsers.officerId))
+    .where(eq(officerAuthUsers.authUserId, sub))
+    .limit(1);
+  if (!row || !row.officer.active) return { officer: null, reason: "not_officer" };
+  const verified = row.officer.accessVerifiedAt?.getTime() ?? 0;
+  if (Date.now() - verified > access.reverifyAfterMs) return { officer: null, reason: "reverify" };
+  return { officer: row.officer };
 });
+
+export async function getOfficer(): Promise<Officer | null> {
+  return (await getSession()).officer;
+}
 
 /** Use at the top of every page, Server Action and private route. */
 export async function requireOfficer(): Promise<Officer> {
-  const officer = await getOfficer();
-  if (!officer) redirect("/auth/signout?error=not_officer");
-  return officer;
+  const s = await getSession();
+  if (s.officer) return s.officer;
+  redirect(s.reason === "signed_out" ? "/login" : `/auth/signout?error=${s.reason}`);
 }
