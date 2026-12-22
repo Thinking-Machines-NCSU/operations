@@ -1,10 +1,10 @@
 import "server-only";
 import { captures, officers, testItems, testRuns, type Capture, type TestItem, type TestStep } from "@operations/core";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { CLUB_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { CLUB_HANDBOOK } from "./handbook";
-import { chat, llmConfig, type ChatMessage } from "./llm";
+import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult } from "./llm";
 import { runTool, TOOL_DEFS, type ToolContext } from "./tools";
 
 const TZ = "America/New_York";
@@ -12,6 +12,8 @@ const TZ = "America/New_York";
 const CONTEXT_MESSAGES = 20;
 /** Model calls allowed per day batch. */
 const MAX_STEPS_PER_BATCH = 8;
+/** A run stops once it has cost this much (USD). A normal week should cost far less. */
+const MAX_RUN_COST = 0.5;
 
 const SYSTEM_PROMPT = `You are the operations agent for Thinking Machines, the AI club at NC State. You keep the club organized so officers can focus on ideas and their normal work.
 
@@ -25,6 +27,7 @@ You read the club's Discord one day at a time. For each day:
 - Before creating anything, check the current items. If it already exists, update it instead (new details, new owner, new date, or mark a task done when someone says it's handled). Never create duplicates.
 - Delete an item if it was cancelled or you got it wrong.
 - Most chatter needs nothing. If a day has nothing worth recording, make no tool calls and reply "nothing".
+- Make all the tool calls you need in one reply rather than one at a time.
 - Every tool call must cite the message refs (m12...) it's based on.
 
 When you're done with the day, reply with one short line summarizing what you did.
@@ -103,12 +106,32 @@ async function officerList() {
 // Runner
 // ---------------------------------------------------------------------------------------------
 
+/** Starts a run, or returns null if one is already going. Only one at a time, so a repeated submit can't pay twice. */
 export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string }) {
-  const [run] = await getDb()
-    .insert(testRuns)
-    .values({ model: llmConfig().model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, createdById: opts.officerId })
-    .returning();
-  return run!;
+  const model = llmConfig().model;
+  return getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('test_runs:start'))`);
+    const [active] = await tx.select({ id: testRuns.id }).from(testRuns).where(eq(testRuns.status, "running")).limit(1);
+    if (active) return null;
+    const [run] = await tx
+      .insert(testRuns)
+      .values({ model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, createdById: opts.officerId })
+      .returning();
+    return run!;
+  });
+}
+
+/** The runner checks this before every model call. Also clears a run whose server died midway. */
+export async function stopTestRun(runId: string) {
+  await getDb()
+    .update(testRuns)
+    .set({ status: "failed", error: "Stopped", finishedAt: new Date() })
+    .where(and(eq(testRuns.id, runId), eq(testRuns.status, "running")));
+}
+
+async function isRunning(runId: string) {
+  const [run] = await getDb().select({ status: testRuns.status }).from(testRuns).where(eq(testRuns.id, runId));
+  return run?.status === "running";
 }
 
 async function appendStep(runId: string, step: TestStep) {
@@ -123,6 +146,8 @@ export async function executeTestRun(runId: string) {
   const db = getDb();
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   if (!run) return;
+  // Cost becomes undefined if any call has no reported cost, so a total is never silently too low.
+  const total: { input: number; output: number; cachedInput: number; cost?: number } = { input: 0, output: 0, cachedInput: 0, cost: 0 };
   try {
     const from = easternMidnight(run.fromDate);
     const to = easternMidnight(addDays(run.toDate, 1));
@@ -133,7 +158,7 @@ export async function executeTestRun(runId: string) {
     const msgs = await db
       .select()
       .from(captures)
-      .where(and(inArray(captures.channelId, run.channelIds), sql`${captures.postedAt} >= ${from}`, sql`${captures.postedAt} < ${to}`))
+      .where(and(inArray(captures.channelId, run.channelIds), gte(captures.postedAt, from), lt(captures.postedAt, to)))
       .orderBy(asc(captures.postedAt));
 
     // Stable refs for the whole run: m1, m2, ... in posting order.
@@ -146,7 +171,6 @@ export async function executeTestRun(runId: string) {
     await db.update(testRuns).set({ messageCount: Object.fromEntries([...byDay].map(([k, v]) => [k, v.length])) }).where(eq(testRuns.id, runId));
 
     const team = await officerList();
-    const total = { input: 0, output: 0, cachedInput: 0 };
     const seen: typeof refs = [];
 
     // 2. One batch per day that has messages.
@@ -179,30 +203,54 @@ export async function executeTestRun(runId: string) {
       await appendStep(runId, { batch: day, text: `Input (${dayRefs.length} new messages):\n${user}` });
 
       for (let step = 0; step < MAX_STEPS_PER_BATCH; step++) {
-        const res = await chat(messages, TOOL_DEFS);
+        if (!(await isRunning(runId))) {
+          await db.update(testRuns).set({ usage: total }).where(eq(testRuns.id, runId));
+          return;
+        }
+        if ((total.cost ?? 0) >= MAX_RUN_COST) throw new Error(`Stopped: this run reached its $${MAX_RUN_COST.toFixed(2)} limit`);
+        let res: ChatResult;
+        try {
+          res = await chat(messages, TOOL_DEFS, runId);
+        } catch (e) {
+          if (e instanceof UnknownCostError) {
+            total.cost = undefined;
+            await appendStep(runId, { batch: day, error: e.message, usage: { input: 0, output: 0 } });
+          }
+          throw e;
+        }
         total.input += res.usage.input;
         total.output += res.usage.output;
         total.cachedInput += res.usage.cachedInput;
+        total.cost = total.cost === undefined || res.usage.cost === undefined ? undefined : total.cost + res.usage.cost;
         const calls = res.message.tool_calls ?? [];
-        const results = [];
+        const results: NonNullable<TestStep["toolCalls"]> = [];
         messages.push({
           role: "assistant",
           content: res.message.content ?? null,
           ...(calls.length ? { tool_calls: calls } : {}),
-          ...(res.message.reasoning_content ? { reasoning_content: res.message.reasoning_content } : {}),
+          ...(res.message.reasoning_details
+            ? { reasoning_details: res.message.reasoning_details }
+            : res.message.reasoning_content
+              ? { reasoning_content: res.message.reasoning_content }
+              : {}),
         });
-        for (const call of calls) {
-          const { args, result } = await runTool(call.function.name, call.function.arguments, ctx);
-          results.push({ name: call.function.name, args, result });
-          messages.push({ role: "tool", tool_call_id: call.id, content: result });
+        try {
+          for (const call of calls) {
+            const { args, result } = await runTool(call.function.name, call.function.arguments, ctx);
+            results.push({ name: call.function.name, args, result });
+            messages.push({ role: "tool", tool_call_id: call.id, content: result });
+          }
+        } finally {
+          // The call is already paid for, so log it even if a tool crashed.
+          await appendStep(runId, {
+            batch: day,
+            text: res.message.content ?? undefined,
+            reasoning: res.message.reasoning_content,
+            toolCalls: results.length ? results : undefined,
+            usage: res.usage,
+            error: res.finishReason === "length" ? "Reply was cut off at the token limit" : undefined,
+          });
         }
-        await appendStep(runId, {
-          batch: day,
-          text: res.message.content ?? undefined,
-          reasoning: res.message.reasoning_content,
-          toolCalls: results.length ? results : undefined,
-          usage: res.usage,
-        });
         if (!calls.length) break;
         if (step === MAX_STEPS_PER_BATCH - 1) await appendStep(runId, { batch: day, error: `Stopped after ${MAX_STEPS_PER_BATCH} steps` });
       }
@@ -210,11 +258,15 @@ export async function executeTestRun(runId: string) {
       await db.update(testRuns).set({ usage: total }).where(eq(testRuns.id, runId));
     }
 
-    await db.update(testRuns).set({ status: "done", usage: total, finishedAt: new Date() }).where(eq(testRuns.id, runId));
+    // Leave the status alone if it was stopped during the last call.
+    await db
+      .update(testRuns)
+      .set({ status: "done", usage: total, finishedAt: new Date() })
+      .where(and(eq(testRuns.id, runId), eq(testRuns.status, "running")));
   } catch (e) {
     await db
       .update(testRuns)
-      .set({ status: "failed", error: e instanceof Error ? e.message : String(e), finishedAt: new Date() })
+      .set({ status: "failed", usage: total, error: e instanceof Error ? e.message : String(e), finishedAt: new Date() })
       .where(eq(testRuns.id, runId));
   }
 }

@@ -228,7 +228,8 @@ export type TestStep = {
   text?: string;
   reasoning?: string;
   toolCalls?: { name: string; args: unknown; result: string }[];
-  usage?: { input: number; output: number; cachedInput?: number };
+  /** One model call. `cost` is the USD the provider reports charging; absent if it does not report one. */
+  usage?: { input: number; output: number; cachedInput?: number; cost?: number };
   error?: string;
 };
 
@@ -242,7 +243,7 @@ export const testRuns = pgTable("test_runs", {
   /** Messages processed per batch, so the page can show progress. */
   messageCount: jsonb("message_count").$type<Record<string, number>>(),
   steps: jsonb("steps").$type<TestStep[]>().notNull().default(sql`'[]'::jsonb`),
-  usage: jsonb("usage").$type<{ input: number; output: number; cachedInput: number }>(),
+  usage: jsonb("usage").$type<{ input: number; output: number; cachedInput: number; cost?: number }>(),
   error: text("error"),
   createdById: uuid("created_by_id").references(() => officers.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,14 +1,20 @@
 import { testRuns } from "@operations/core";
 import { desc } from "drizzle-orm";
 import Link from "next/link";
+import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
 import { CLUB_CHANNELS } from "@/lib/agent/test-run";
+import { formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { startTestRun } from "./actions";
+
+// Runs start from this page's form, so its limit is the one that applies to them on Vercel.
+export const maxDuration = 300;
 
 const ERRORS: Record<string, string> = {
   input: "Pick at least one channel and a valid date range.",
   range: "Keep the range to 31 days or less.",
+  running: "A run is already going. Wait for it, or open it below and stop it.",
 };
 
 export default async function TestPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -38,7 +44,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         </fieldset>
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
-        <button type="submit" className="primary">Run</button>
+        <SubmitButton className="primary" pendingText="Starting…">Run</SubmitButton>
       </form>
 
       <h2>Past runs</h2>
@@ -52,7 +58,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
             <span className={`status ${r.status}`}>{r.status}</span>{" "}
             <span className="muted small">
               {r.model} · {r.channelIds.map((c) => CLUB_CHANNELS[c] ?? c).join(", ")}
-              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens` : ""}
+              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens · ${formatCost(r.usage.cost)}` : ""}
             </span>
           </li>
         ))}
