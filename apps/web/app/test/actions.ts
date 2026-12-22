@@ -2,13 +2,13 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin";
-import { CLUB_CHANNELS, createTestRun, executeTestRun, stopTestRun } from "@/lib/agent/test-run";
+import { RUN_SOURCES, createTestRun, executeTestRun, stopTestRun } from "@/lib/agent/test-run";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function startTestRun(form: FormData) {
   const officer = await requireAdmin();
-  const channelIds = [...new Set(form.getAll("channel").map(String))].filter((id) => id in CLUB_CHANNELS);
+  const channelIds = [...new Set(form.getAll("channel").map(String))].filter((id) => id in RUN_SOURCES);
   const fromDate = String(form.get("from") ?? "");
   const toDate = String(form.get("to") ?? "");
   if (!channelIds.length || !DATE_RE.test(fromDate) || !DATE_RE.test(toDate) || fromDate > toDate) {

@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -136,7 +138,7 @@ export const taskActivity = pgTable(
 // Triage: captures in, suggested actions out
 // ---------------------------------------------------------------------------------------------
 
-export const CAPTURE_SOURCES = ["discord_channel", "manual"] as const;
+export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive"] as const;
 export const CAPTURE_STATUSES = ["pending", "processing", "done", "failed"] as const;
 export const ACTION_TYPES = ["create_task", "update_task", "add_note", "ignore"] as const;
 export const ACTION_STATUSES = ["proposed", "applied", "rejected", "undone", "skipped"] as const;
@@ -222,7 +224,7 @@ export const TEST_ITEM_KINDS = ["task", "event", "memory"] as const;
 export const testItemKind = pgEnum("test_item_kind", TEST_ITEM_KINDS);
 
 export type TestStep = {
-  /** Which batch (day) this step belongs to, e.g. "2026-11-10". */
+  /** Which batch this step belongs to: when its first message was posted, e.g. "2026-11-10 3:42 PM". */
   batch: string;
   /** Assistant text and any reasoning the model returned. */
   text?: string;
@@ -281,6 +283,73 @@ export const testItems = pgTable(
   (t) => [uniqueIndex("test_items_run_ref_uq").on(t.runId, t.ref)],
 ).enableRLS();
 
+// ---------------------------------------------------------------------------------------------
+// Google Drive: a copy of the club folder, sent by the Apps Script in integrations/drive-sync
+// ---------------------------------------------------------------------------------------------
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+export const driveFiles = pgTable("drive_files", {
+  /** Google's file id. */
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  /** Folder names from the club folder down, e.g. "Fall 2026/Slides". */
+  path: text("path").notNull().default(""),
+  url: text("url"),
+  owner: text("owner"),
+  lastModifiedBy: text("last_modified_by"),
+  createdTime: timestamp("created_time", { withTimezone: true }).notNull(),
+  modifiedTime: timestamp("modified_time", { withTimezone: true }).notNull(),
+  /** Set when the file changed after its text was last copied; the first unsynced change. Null when up to date. */
+  staleSince: timestamp("stale_since", { withTimezone: true }),
+  /** modifiedTime of the version whose text we have. */
+  textVersion: timestamp("text_version", { withTimezone: true }),
+  textError: text("text_error"),
+  /** Deleted, or moved out of the club folder. */
+  removedAt: timestamp("removed_at", { withTimezone: true }),
+  ...timestamps,
+}).enableRLS();
+
+/** File text split by heading. Sections with logins or billing details are never stored. */
+export const driveSections = pgTable(
+  "drive_sections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => driveFiles.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    /** Headings above this text, e.g. "Roles > President". */
+    heading: text("heading").notNull(),
+    text: text("text").notNull(),
+    search: tsvector("search").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', heading), 'A') || setweight(to_tsvector('english', text), 'B')`,
+    ),
+  },
+  (t) => [
+    uniqueIndex("drive_sections_file_position_uq").on(t.fileId, t.position),
+    index("drive_sections_search_idx").using("gin", t.search),
+  ],
+).enableRLS();
+
+/** Everything that happened in the folder, from Google's activity log. */
+export const driveEvents = pgTable(
+  "drive_events",
+  {
+    /** Built from the event itself, so reading the same activity twice saves it once. */
+    key: text("key").primaryKey(),
+    action: text("action").notNull(),
+    fileId: text("file_id"),
+    title: text("title"),
+    actor: text("actor"),
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("drive_events_at_idx").on(t.at)],
+).enableRLS();
+
 /** Per-collector cursor, e.g. the last Discord message id read in #officers. */
 export const syncState = pgTable("sync_state", {
   key: text("key").primaryKey(),
@@ -301,5 +370,8 @@ export type TaskActivity = typeof taskActivity.$inferSelect;
 export type Capture = typeof captures.$inferSelect;
 export type AgentAction = typeof agentActions.$inferSelect;
 export type ActionType = (typeof ACTION_TYPES)[number];
+export type DriveFile = typeof driveFiles.$inferSelect;
+export type DriveSection = typeof driveSections.$inferSelect;
+export type DriveEvent = typeof driveEvents.$inferSelect;
 export type TestRun = typeof testRuns.$inferSelect;
 export type TestItem = typeof testItems.$inferSelect;

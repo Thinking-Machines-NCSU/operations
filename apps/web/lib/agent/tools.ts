@@ -2,6 +2,7 @@ import "server-only";
 import { CLUB_ROLES, testItems, type ClubRole, type TestItem } from "@operations/core";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { citeSection, searchDocs, type DocHit } from "../drive/search";
 import type { ToolDef } from "./llm";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
@@ -9,7 +10,7 @@ import type { ToolDef } from "./llm";
 const sources = {
   type: "array",
   items: { type: "string" },
-  description: "Refs of the messages this is based on, e.g. [\"m12\", \"m15\"]. Required.",
+  description: "Refs of the messages (m12) or doc sections (d3) this is based on. Required.",
 };
 const role = { type: "string", enum: [...CLUB_ROLES], description: "Officer role that owns it." };
 const date = { type: "string", description: "YYYY-MM-DD (Eastern time)." };
@@ -73,6 +74,16 @@ export const TOOL_DEFS: ToolDef[] = [
   }, ["ref", "reason", "sources"]),
 ];
 
+/** Added when club docs have been synced from Drive. */
+export const DOC_TOOL_DEFS: ToolDef[] = [
+  fn("search_docs", "Search the club's Google Drive docs (meeting plans, topics, roles, contacts, past semesters). Returns the best sections with short excerpts.", {
+    query: { type: "string", description: "A few keywords, e.g. \"midtraining slides\"." },
+  }, ["query"]),
+  fn("read_section", "Read a whole doc section.", {
+    ref: { type: "string", description: "Doc ref, e.g. d3." },
+  }, ["ref"]),
+];
+
 // ---------------------------------------------------------------------------------------------
 // Execution against the sandbox (test_items). Validates everything the model sends.
 // ---------------------------------------------------------------------------------------------
@@ -82,7 +93,25 @@ export type ToolContext = {
   batch: string;
   /** Message refs the agent may cite (this batch and earlier), → capture id. */
   refToCapture: Map<string, string>;
+  /** Doc sections shown to the agent during this run. */
+  docs: DocRefs;
+  /** "Now" for the agent. */
+  at: Date;
 };
+
+/** Gives each doc section a short ref (d1, d2...) that stays the same for the whole run. */
+export class DocRefs {
+  private refs = new Map<string, DocHit>();
+  add(hit: DocHit) {
+    for (const [ref, h] of this.refs) if (h.section.id === hit.section.id) return ref;
+    const ref = `d${this.refs.size + 1}`;
+    this.refs.set(ref, hit);
+    return ref;
+  }
+  get(ref: string) {
+    return this.refs.get(ref);
+  }
+}
 
 class ToolError extends Error {}
 type Args = Record<string, unknown>;
@@ -114,14 +143,16 @@ function roleArg(a: Args): ClubRole | undefined {
   if (v && !(CLUB_ROLES as readonly string[]).includes(v)) throw new ToolError(`role must be one of ${CLUB_ROLES.join(", ")}`);
   return v as ClubRole | undefined;
 }
-function sourceIds(a: Args, ctx: ToolContext): string[] {
+async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   const refs = a.sources;
-  if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one message ref");
-  return refs.map((r) => {
-    const id = typeof r === "string" ? ctx.refToCapture.get(r.trim()) : undefined;
-    if (!id) throw new ToolError(`unknown message ref ${JSON.stringify(r)}`);
-    return id;
+  if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one ref");
+  const found = refs.map((r) => {
+    const ref = typeof r === "string" ? r.trim() : "";
+    const source = ctx.refToCapture.get(ref) ?? ctx.docs.get(ref);
+    if (!source) throw new ToolError(`unknown source ref ${JSON.stringify(r)}`);
+    return source;
   });
+  return Promise.all(found.map((s) => (typeof s === "string" ? s : citeSection(s))));
 }
 
 async function findItem(ctx: ToolContext, ref: string | undefined, kind?: TestItem["kind"]) {
@@ -168,11 +199,22 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
   const db = getDb();
   const now = new Date();
   switch (name) {
+    case "search_docs": {
+      const hits = await searchDocs(str(a, "query", true)!, ctx.at);
+      if (!hits.length) return "Nothing found";
+      return hits.map((h) => `${ctx.docs.add(h)} “${h.file.name}” ${h.section.heading || "(top of doc)"}: ${h.snippet.replace(/\s+/g, " ")}`).join("\n");
+    }
+    case "read_section": {
+      const ref = str(a, "ref", true)!;
+      const hit = ctx.docs.get(ref);
+      if (!hit) throw new ToolError(`unknown doc ref ${ref}; search first`);
+      return `“${hit.file.name}” ${hit.section.heading}\n${hit.section.text}`;
+    }
     case "create_task": {
       const ref = await nextRef(ctx, "task");
       await db.insert(testItems).values({
         runId: ctx.runId, kind: "task", ref, title: str(a, "title", true)!, notes: str(a, "notes"), role: roleArg(a),
-        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), sourceIds: sourceIds(a, ctx), createdInBatch: ctx.batch,
+        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
       return `Created task ${ref}`;
     }
@@ -181,7 +223,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const done = a.done === undefined ? undefined : Boolean(a.done);
       await db.update(testItems).set(defined({
         title: str(a, "title"), notes: str(a, "notes"), role: roleArg(a), assignee: str(a, "assignee"),
-        date: dateArg(a, "due_date"), done, sourceIds: mergeSources(item.sourceIds, sourceIds(a, ctx)), updatedAt: now,
+        date: dateArg(a, "due_date"), done, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       })).where(eq(testItems.id, item.id));
       return `Updated task ${item.ref}`;
     }
@@ -190,7 +232,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       await db.insert(testItems).values({
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
-        notes: str(a, "notes"), sourceIds: sourceIds(a, ctx), createdInBatch: ctx.batch,
+        notes: str(a, "notes"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
       return `Created event ${ref}`;
     }
@@ -198,21 +240,21 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const item = await findItem(ctx, str(a, "ref", true), "event");
       await db.update(testItems).set(defined({
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
-        location: str(a, "location"), notes: str(a, "notes"), sourceIds: mergeSources(item.sourceIds, sourceIds(a, ctx)), updatedAt: now,
+        location: str(a, "location"), notes: str(a, "notes"), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       })).where(eq(testItems.id, item.id));
       return `Updated event ${item.ref}`;
     }
     case "remember": {
       const ref = await nextRef(ctx, "memory");
       await db.insert(testItems).values({
-        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: sourceIds(a, ctx), createdInBatch: ctx.batch,
+        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
       return `Remembered ${ref}`;
     }
     case "update_memory": {
       const item = await findItem(ctx, str(a, "ref", true), "memory");
       await db.update(testItems).set({
-        title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, sourceIds(a, ctx)), updatedAt: now,
+        title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       }).where(eq(testItems.id, item.id));
       return `Updated memory ${item.ref}`;
     }
@@ -221,7 +263,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const reason = str(a, "reason", true)!;
       await db.update(testItems).set({
         deletedAt: now, notes: [item.notes, `Deleted by agent: ${reason}`].filter(Boolean).join("\n"),
-        sourceIds: mergeSources(item.sourceIds, sourceIds(a, ctx)), updatedAt: now,
+        sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       }).where(eq(testItems.id, item.id));
       return `Deleted ${item.ref}`;
     }

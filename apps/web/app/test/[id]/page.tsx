@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
-import { CLUB_CHANNELS } from "@/lib/agent/test-run";
+import { RUN_SOURCES } from "@/lib/agent/test-run";
 import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { stopRun } from "../actions";
@@ -17,7 +17,7 @@ const ROLE_LABELS: Record<string, string> = {
 const when = (d: Date | null) =>
   d ? d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
-/** The item plus a hover card showing the Discord messages it came from. */
+/** The item plus a hover card showing the messages and doc sections it came from. */
 function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
   const meta = [
     item.kind === "task" && item.date && `due ${item.date}`,
@@ -32,12 +32,12 @@ function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
       {meta.length > 0 && <span className="muted small"> · {meta.join(" · ")}</span>}
       {item.notes && <div className="small muted notes">{item.notes}</div>}
       <div className="source-card" role="tooltip">
-        <div className="small muted">From {sources.length} message{sources.length === 1 ? "" : "s"}</div>
+        <div className="small muted">From {sources.length} source{sources.length === 1 ? "" : "s"}</div>
         {sources.map((s) => (
           <blockquote key={s.id}>
             <div className="small"><strong>{s.author}</strong> <span className="muted">{s.context} · {when(s.postedAt)}</span></div>
             <div className="msg">{s.text}</div>
-            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">Open in Discord</a>}
+            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : "Open in Discord"}</a>}
           </blockquote>
         ))}
       </div>
@@ -103,7 +103,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <Link href="/test">All runs</Link>
       </header>
       <p className="muted small">
-        <span className={`status ${run.status}`}>{run.status}</span> · {run.model} · {run.channelIds.map((c) => CLUB_CHANNELS[c] ?? c).join(", ")}
+        <span className={`status ${run.status}`}>{run.status}</span> · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
         {totalMessages !== null && ` · ${totalMessages} messages`}
         {run.usage && ` · ${run.usage.input.toLocaleString()} in (${run.usage.cachedInput.toLocaleString()} cached) / ${run.usage.output.toLocaleString()} out tokens`}
       </p>
