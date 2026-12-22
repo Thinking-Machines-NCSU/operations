@@ -1,14 +1,20 @@
 import { testRuns } from "@operations/core";
 import { desc } from "drizzle-orm";
 import Link from "next/link";
+import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
-import { CLUB_CHANNELS } from "@/lib/agent/test-run";
+import { RUN_SOURCES } from "@/lib/agent/test-run";
+import { formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { startTestRun } from "./actions";
 
+// Runs start from this page's form, so its limit is the one that applies to them on Vercel.
+export const maxDuration = 300;
+
 const ERRORS: Record<string, string> = {
-  input: "Pick at least one channel and a valid date range.",
+  input: "Pick at least one source and a valid date range.",
   range: "Keep the range to 31 days or less.",
+  running: "A run is already going. Wait for it, or open it below and stop it.",
 };
 
 export default async function TestPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -25,20 +31,20 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         <Link href="/">Home</Link>
       </header>
       <p className="muted">
-        Replay a stretch of Discord through the agent, one day at a time. Results go to a sandbox, never the real task list.
+        Replay a stretch of Discord and Drive through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results go to a sandbox, never the real task list.
       </p>
       {error && <p className="error" role="alert">{ERRORS[error] ?? "Something was off. Try again."}</p>}
 
       <form action={startTestRun} className="card run-form">
         <fieldset>
-          <legend>Channels</legend>
-          {Object.entries(CLUB_CHANNELS).map(([id, name]) => (
+          <legend>Sources</legend>
+          {Object.entries(RUN_SOURCES).map(([id, name]) => (
             <label key={id}><input type="checkbox" name="channel" value={id} defaultChecked /> {name}</label>
           ))}
         </fieldset>
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
-        <button type="submit" className="primary">Run</button>
+        <SubmitButton className="primary" pendingText="Starting…">Run</SubmitButton>
       </form>
 
       <h2>Past runs</h2>
@@ -51,8 +57,8 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
             </Link>{" "}
             <span className={`status ${r.status}`}>{r.status}</span>{" "}
             <span className="muted small">
-              {r.model} · {r.channelIds.map((c) => CLUB_CHANNELS[c] ?? c).join(", ")}
-              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens` : ""}
+              {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
+              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens · ${formatCost(r.usage.cost)}` : ""}
             </span>
           </li>
         ))}

@@ -3,11 +3,12 @@ import { asc, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
-import { CLUB_CHANNELS } from "@/lib/agent/test-run";
+import { RUN_SOURCES } from "@/lib/agent/test-run";
+import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
-
-export const maxDuration = 300;
+import { stopRun } from "../actions";
 
 const ROLE_LABELS: Record<string, string> = {
   president: "President", researcher: "Research", treasurer: "Treasurer",
@@ -16,7 +17,7 @@ const ROLE_LABELS: Record<string, string> = {
 const when = (d: Date | null) =>
   d ? d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
-/** The item plus a hover card showing the Discord messages it came from. */
+/** The item plus a hover card showing the messages and doc sections it came from. */
 function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
   const meta = [
     item.kind === "task" && item.date && `due ${item.date}`,
@@ -31,12 +32,12 @@ function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
       {meta.length > 0 && <span className="muted small"> · {meta.join(" · ")}</span>}
       {item.notes && <div className="small muted notes">{item.notes}</div>}
       <div className="source-card" role="tooltip">
-        <div className="small muted">From {sources.length} message{sources.length === 1 ? "" : "s"}</div>
+        <div className="small muted">From {sources.length} source{sources.length === 1 ? "" : "s"}</div>
         {sources.map((s) => (
           <blockquote key={s.id}>
             <div className="small"><strong>{s.author}</strong> <span className="muted">{s.context} · {when(s.postedAt)}</span></div>
             <div className="msg">{s.text}</div>
-            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">Open in Discord</a>}
+            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : "Open in Discord"}</a>}
           </blockquote>
         ))}
       </div>
@@ -61,7 +62,7 @@ function Step({ step }: { step: TestStep }) {
           ))}
           {step.text && <p className="small">{step.text}</p>}
           {step.error && <p className="error small">{step.error}</p>}
-          {step.usage && <div className="muted small">{step.usage.input.toLocaleString()} in ({(step.usage.cachedInput ?? 0).toLocaleString()} cached) · {step.usage.output.toLocaleString()} out</div>}
+          {step.usage && <div className="muted small">{step.usage.input.toLocaleString()} in ({(step.usage.cachedInput ?? 0).toLocaleString()} cached) · {step.usage.output.toLocaleString()} out · {formatCost(step.usage.cost)}</div>}
         </>
       )}
     </div>
@@ -89,6 +90,9 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
     ["Deleted by the agent", items.filter((i) => i.deletedAt)],
   ];
   const batches = [...new Set(run.steps.map((s) => s.batch))];
+  const costs = new Map(batches.map((b) => [b, batchCost(run.steps.filter((s) => s.batch === b))]));
+  const billed = [...costs.values()].filter((c) => c.calls > 0);
+  const batchTotal = billed.reduce<number | undefined>((sum, c) => (sum === undefined || c.cost === undefined ? undefined : sum + c.cost), 0);
   const totalMessages = run.messageCount ? Object.values(run.messageCount).reduce((a, b) => a + b, 0) : null;
 
   return (
@@ -99,12 +103,23 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <Link href="/test">All runs</Link>
       </header>
       <p className="muted small">
-        <span className={`status ${run.status}`}>{run.status}</span> · {run.model} · {run.channelIds.map((c) => CLUB_CHANNELS[c] ?? c).join(", ")}
+        <span className={`status ${run.status}`}>{run.status}</span> · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
         {totalMessages !== null && ` · ${totalMessages} messages`}
         {run.usage && ` · ${run.usage.input.toLocaleString()} in (${run.usage.cachedInput.toLocaleString()} cached) / ${run.usage.output.toLocaleString()} out tokens`}
       </p>
+      {billed.length > 0 && (
+        <p>
+          <strong>{formatCost(batchTotal === undefined ? undefined : batchTotal / billed.length)}</strong> per batch on average
+          <span className="muted small"> · {formatCost(batchTotal)} for {billed.length} batch{billed.length === 1 ? "" : "es"}</span>
+        </p>
+      )}
       {run.error && <p className="error">{run.error}</p>}
-      {run.status === "running" && <p className="muted small">Working… this page updates itself.</p>}
+      {run.status === "running" && (
+        <form action={stopRun}>
+          <input type="hidden" name="id" value={run.id} />
+          <SubmitButton pendingText="Stopping…">Stop</SubmitButton> <span className="muted small">Working… this page updates itself.</span>
+        </form>
+      )}
 
       <div className="cols">
         <section>
@@ -120,7 +135,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
           {batches.length === 0 && <p className="muted small">Importing messages…</p>}
           {batches.map((b) => (
             <details key={b} open={run.status === "running" && b === batches[batches.length - 1]}>
-              <summary>{b} <span className="muted small">({run.messageCount?.[b] ?? "?"} messages)</span></summary>
+              <summary>{b} <span className="muted small">({run.messageCount?.[b] ?? "?"} messages · {costs.get(b)!.calls} calls · {formatCost(costs.get(b)!.cost)})</span></summary>
               {run.steps.filter((s) => s.batch === b).map((s, i) => <Step key={i} step={s} />)}
             </details>
           ))}

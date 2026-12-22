@@ -1,19 +1,20 @@
 import "server-only";
 
 /**
- * Minimal client for OpenAI-compatible chat completions (DeepSeek, OpenRouter, and most others).
+ * Minimal client for OpenAI-compatible chat completions (DeepSeek, OpenCode Go, OpenRouter, and most others).
  * Pick the provider with LLM_PROVIDER; override the model with LLM_MODEL.
  */
 const PROVIDERS = {
   deepseek: { baseUrl: "https://api.deepseek.com", keyVar: "DEEPSEEK_API_KEY", defaultModel: "deepseek-chat" },
-  openrouter: { baseUrl: "https://openrouter.ai/api/v1", keyVar: "OPENROUTER_API_KEY", defaultModel: "deepseek/deepseek-chat" },
+  "opencode-go": { baseUrl: "https://opencode.ai/inference/go/openai/v1", keyVar: "OPENCODE_API_KEY", defaultModel: "deepseek-v4.1-flash" },
+  openrouter: { baseUrl: "https://openrouter.ai/api/v1", keyVar: "OPENROUTER_API_KEY", defaultModel: "deepseek/deepseek-v4.1-flash-1214" },
 } as const;
 export type ProviderName = keyof typeof PROVIDERS;
 
 export function llmConfig() {
   const name = (process.env.LLM_PROVIDER || "deepseek") as ProviderName;
   const p = PROVIDERS[name];
-  if (!p) throw new Error(`Unknown LLM_PROVIDER "${name}"; use ${Object.keys(PROVIDERS).join(" or ")}`);
+  if (!p) throw new Error(`Unknown LLM_PROVIDER "${name}"; use ${Object.keys(PROVIDERS).join(", ")}`);
   const apiKey = process.env[p.keyVar];
   if (!apiKey) throw new Error(`Missing env var ${p.keyVar} for LLM_PROVIDER=${name}`);
   return { provider: name, baseUrl: p.baseUrl, apiKey, model: process.env.LLM_MODEL || p.defaultModel };
@@ -21,46 +22,82 @@ export function llmConfig() {
 
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string; reasoning_details?: unknown[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
 
 export type ChatResult = {
-  message: { content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string };
+  message: { content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string; reasoning_details?: unknown[] };
   finishReason: string;
-  usage: { input: number; output: number; cachedInput: number };
+  usage: { input: number; output: number; cachedInput: number; cost?: number };
 };
 
-export async function chat(messages: ChatMessage[], tools: ToolDef[]): Promise<ChatResult> {
+/** The request may have been billed, but no usable reply came back, so its cost is unknown. */
+export class UnknownCostError extends Error {}
+
+/**
+ * One model call, never retried. `sessionId` must stay the same for related calls (it keeps caching effective);
+ * OpenCode Go rejects requests without it.
+ */
+export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId: string): Promise<ChatResult> {
   const cfg = llmConfig();
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+  const request = {
     method: "POST",
-    headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: cfg.model, messages, tools, tool_choice: "auto", max_tokens: 4000 }),
+    headers: {
+      Authorization: `Bearer ${cfg.apiKey}`,
+      "Content-Type": "application/json",
+      "User-Agent": "club-operations-agent/1.0",
+      ...(cfg.provider === "opencode-go" ? { "x-opencode-session": sessionId } : {}),
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages,
+      tools,
+      tool_choice: "auto",
+      max_tokens: 8000,
+      // Keeps the whole session on one host, so the repeated prompt is billed at the cached rate.
+      ...(cfg.provider === "openrouter" ? { session_id: sessionId } : {}),
+    }),
     cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`${cfg.provider} ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const body = (await res.json()) as {
-    choices: { message: ChatResult["message"]; finish_reason: string }[];
+  } as const;
+  let res: Response;
+  let raw: string;
+  try {
+    res = await fetch(`${cfg.baseUrl}/chat/completions`, request);
+    raw = await res.text();
+  } catch (e) {
+    throw new UnknownCostError(`${cfg.provider} connection failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!res.ok) throw new Error(`${cfg.provider} ${res.status}: ${raw.slice(0, 300)}`);
+  type Body = {
+    choices?: { message: ChatResult["message"] & { reasoning?: string }; finish_reason: string }[];
     usage?: {
       prompt_tokens?: number;
       completion_tokens?: number;
       prompt_cache_hit_tokens?: number; // DeepSeek
+      cost?: number; // OpenRouter: amount charged for this call
       prompt_tokens_details?: { cached_tokens?: number }; // OpenAI/OpenRouter style
     };
   };
-  const choice = body.choices[0];
-  if (!choice) throw new Error(`${cfg.provider} returned no choices`);
+  let body: Body;
+  try {
+    body = JSON.parse(raw) as Body;
+  } catch {
+    throw new UnknownCostError(`${cfg.provider} sent a reply that isn't JSON: ${raw.trim().slice(0, 300)}`);
+  }
+  const choice = body.choices?.[0];
+  if (!choice?.message) throw new UnknownCostError(`${cfg.provider} returned no message: ${raw.trim().slice(0, 300)}`);
   const u = body.usage ?? {};
   return {
-    message: choice.message,
+    message: { ...choice.message, reasoning_content: choice.message.reasoning_content ?? choice.message.reasoning },
     finishReason: choice.finish_reason,
     usage: {
       input: u.prompt_tokens ?? 0,
       output: u.completion_tokens ?? 0,
       cachedInput: u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0,
+      ...(typeof u.cost === "number" ? { cost: u.cost } : {}),
     },
   };
 }

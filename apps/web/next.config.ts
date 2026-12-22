@@ -1,5 +1,11 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
 import { BASE_PATH, PUBLIC_HOSTS } from "./lib/paths";
+
+// Local dev: Next only reads env files from apps/web, but ours is at the repo root. Values already set win.
+const rootEnv = path.join(process.cwd(), "../../.env.local");
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const config: NextConfig = {
   basePath: BASE_PATH,
