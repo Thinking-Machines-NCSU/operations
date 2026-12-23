@@ -42,21 +42,21 @@ export class BadPayload extends Error {}
 
 // --- Reading untrusted JSON --------------------------------------------------------------------
 
-const obj = (v: unknown): Record<string, unknown> => {
+export const obj = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new BadPayload("expected an object");
   return v as Record<string, unknown>;
 };
-const list = (v: unknown) => {
+export const list = (v: unknown) => {
   if (!Array.isArray(v)) throw new BadPayload("expected a list");
   return v.map(obj);
 };
-function need(o: Record<string, unknown>, k: string, max = 500) {
+export function need(o: Record<string, unknown>, k: string, max = 500) {
   const v = o[k];
   if (typeof v !== "string" || !v) throw new BadPayload(`${k} is required`);
   return v.slice(0, max);
 }
-const opt = (o: Record<string, unknown>, k: string, max = 500) => (typeof o[k] === "string" && o[k] ? (o[k] as string).slice(0, max) : undefined);
-function time(o: Record<string, unknown>, k: string) {
+export const opt = (o: Record<string, unknown>, k: string, max = 500) => (typeof o[k] === "string" && o[k] ? (o[k] as string).slice(0, max) : undefined);
+export function time(o: Record<string, unknown>, k: string) {
   const v = need(o, k);
   if (Number.isNaN(Date.parse(v))) throw new BadPayload(`${k} is not a time`);
   return new Date(v).toISOString();

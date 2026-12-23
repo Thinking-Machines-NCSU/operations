@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -139,7 +140,7 @@ export const taskActivity = pgTable(
 // Triage: captures in, suggested actions out
 // ---------------------------------------------------------------------------------------------
 
-export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive"] as const;
+export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive", "gmail"] as const;
 export const CAPTURE_STATUSES = ["pending", "processing", "done", "failed"] as const;
 export const ACTION_TYPES = ["create_task", "update_task", "add_note", "ignore"] as const;
 export const ACTION_STATUSES = ["proposed", "applied", "rejected", "undone", "skipped"] as const;
@@ -373,6 +374,80 @@ export const driveEvents = pgTable(
   (t) => [index("drive_events_at_idx").on(t.at)],
 ).enableRLS();
 
+// ---------------------------------------------------------------------------------------------
+// Email: sent by the Apps Script in integrations/gmail-sync
+// ---------------------------------------------------------------------------------------------
+
+/** What a capture doesn't hold about an email. The capture's external_ref is Gmail's message id. */
+export const emails = pgTable(
+  "emails",
+  {
+    captureId: uuid("capture_id")
+      .primaryKey()
+      .references(() => captures.id, { onDelete: "cascade" }),
+    threadId: text("thread_id").notNull(),
+    subject: text("subject").notNull(),
+    fromAddress: text("from_address").notNull(),
+    /** Where a reply goes, if the sender asked for a different address. */
+    replyTo: text("reply_to"),
+    to: text("to").array().notNull(),
+    cc: text("cc").array().notNull(),
+    /** Sent from the club's Gmail account. Gmail tells us this; the From line is never trusted for it. */
+    fromClub: boolean("from_club").notNull(),
+    /** Holds words written outside the club, so the agent may not remove or change things because of it. */
+    outside: boolean("outside").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("emails_thread_idx").on(t.threadId, t.sentAt)],
+).enableRLS();
+
+/**
+ * draft → approved → sending → sent, drafted, failed or unknown. Only an officer moves a reply out of "draft", and only
+ * the Gmail script moves it out of "approved", once. Failed means it certainly didn't happen; unknown is never retried.
+ */
+export const REPLY_STATUSES = ["draft", "approved", "sending", "sent", "drafted", "failed", "unknown", "discarded", "replaced"] as const;
+export const replyStatus = pgEnum("reply_status", REPLY_STATUSES);
+
+/** Who clicked what on a reply, and when. */
+export type ReplyClick = { at: string; officerId: string; name: string; did: "send" | "draft" | "cancel" | "discard" | "mark_done" | "mark_not_done" };
+
+/** Replies the agent wrote, waiting for an officer. */
+export const replyDrafts = pgTable(
+  "reply_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The test run it belongs to; null for a real one. */
+    runId: uuid("run_id").references(() => testRuns.id, { onDelete: "cascade" }),
+    /** The email it answers. */
+    captureId: uuid("capture_id")
+      .notNull()
+      .references(() => captures.id, { onDelete: "cascade" }),
+    threadId: text("thread_id").notNull(),
+    subject: text("subject").notNull(),
+    to: text("to").array().notNull(),
+    /** Everyone else on the email. Copied only if the officer ticks the box. */
+    others: text("others").array().notNull(),
+    cc: text("cc").array().notNull().default(sql`'{}'::text[]`),
+    text: text("text").notNull(),
+    status: replyStatus("status").notNull().default("draft"),
+    /** What the officer chose: send it, or put it in Gmail as a draft. */
+    mode: text("mode").$type<"send" | "draft">(),
+    clicks: jsonb("clicks").$type<ReplyClick[]>().notNull().default(sql`'[]'::jsonb`),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    /** When the script took it. It's never handed out again after this. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    error: text("error"),
+    createdInBatch: text("created_in_batch"),
+    ...timestamps,
+  },
+  (t) => [
+    index("reply_drafts_status_idx").on(t.status, t.updatedAt),
+    index("reply_drafts_thread_idx").on(t.threadId),
+    // A test run's reply can never be approved, so it can never reach Gmail.
+    check("reply_drafts_sandbox_ck", sql`${t.runId} is null or ${t.status} in ('draft', 'discarded', 'replaced')`),
+  ],
+).enableRLS();
+
 /** Per-collector cursor, e.g. the last Discord message id read in #officers. */
 export const syncState = pgTable("sync_state", {
   key: text("key").primaryKey(),
@@ -396,5 +471,7 @@ export type ActionType = (typeof ACTION_TYPES)[number];
 export type DriveFile = typeof driveFiles.$inferSelect;
 export type DriveSection = typeof driveSections.$inferSelect;
 export type DriveEvent = typeof driveEvents.$inferSelect;
+export type Email = typeof emails.$inferSelect;
+export type ReplyDraft = typeof replyDrafts.$inferSelect;
 export type TestRun = typeof testRuns.$inferSelect;
 export type ClubItem = typeof clubItems.$inferSelect;
