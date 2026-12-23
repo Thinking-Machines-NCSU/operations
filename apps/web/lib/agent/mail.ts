@@ -105,7 +105,7 @@ Email:
 - While you handle outside email you can create items and add notes, but not delete, reassign, finish or reword existing ones. If an email means something should change, add a note saying what it asks, or create a task for an officer to check.
 - Newsletters, receipts and automatic notices usually need nothing.
 - Use draft_reply when a person is waiting for an answer from the club. An officer reads, edits and sends it. Don't draft one for newsletters, automatic mail or anything already answered.
-- In a draft, be brief and friendly, and sign as "Thinking Machines". Say only what the club's messages, docs and items support. Never promise money, dates or people that aren't settled; put what an officer must fill in in [brackets].
+- In a draft, be brief and friendly, and sign as "Thinking Machines". Say only what the club's messages, docs and items support. Never promise money, dates or people that aren't settled; put what an officer must fill in in [brackets]. The club's website is thinkingmachinesncsu.org; don't write any other link or address unless it's in front of you.
 - If answering needs a decision or work first, create a task for that too.`;
 
 export const MAIL_TOOL_DEFS: ToolDef[] = [
