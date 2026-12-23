@@ -33,7 +33,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         <Link href="/">Home</Link>
       </header>
       <p className="muted">
-        Replay a stretch of Discord and Drive through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results stay in a sandbox unless you save them to the club&apos;s memory.
+        Replay a stretch of Discord, Drive and email through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results stay in a sandbox unless you save them to the club&apos;s memory.
       </p>
       {missing.length > 0 && (
         <p className="error" role="alert">Runs can&apos;t start here yet. This server is missing: {missing.join(", ")}.</p>

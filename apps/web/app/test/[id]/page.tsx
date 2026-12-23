@@ -1,5 +1,5 @@
-import { clubItems, testRuns, type ClubItem, type TestStep } from "@operations/core";
-import { asc, eq } from "drizzle-orm";
+import { clubItems, replyDrafts, testRuns, type ClubItem, type TestStep } from "@operations/core";
+import { and, asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -48,6 +48,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
   if (!run) notFound();
   const items = await db.select().from(clubItems).where(ownedBy(run.live ? null : id)).orderBy(asc(clubItems.date), asc(clubItems.createdAt));
   const srcs = await itemSources(items);
+  const replies = await db.select().from(replyDrafts).where(and(eq(replyDrafts.runId, id), eq(replyDrafts.status, "draft"))).orderBy(asc(replyDrafts.createdAt));
 
   const live = items.filter((i) => !i.deletedAt);
   const sections: [string, ClubItem[]][] = [
@@ -70,7 +71,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <Link href="/test">All runs</Link>
       </header>
       <p className="muted small">
-        <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link></>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
+        <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link>, replies on <Link href="/replies">Email replies</Link></>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
         {totalMessages !== null && ` · ${totalMessages} messages`}
         {run.usage && ` · ${run.usage.input.toLocaleString()} in (${run.usage.cachedInput.toLocaleString()} cached) / ${run.usage.output.toLocaleString()} out tokens`}
       </p>
@@ -96,6 +97,17 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
               {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <ClubItemRow key={i.id} item={i} sources={srcs(i)} />)}</ul>}
             </div>
           ))}
+          {replies.length > 0 && (
+            <div className="group">
+              <h2>Reply drafts <span className="muted small">{replies.length} · a test run&apos;s replies can&apos;t be sent</span></h2>
+              {replies.map((r) => (
+                <details key={r.id} className="card reply">
+                  <summary>{r.subject} <span className="muted small">· to {r.to.join(", ")}</span></summary>
+                  <div className="msg final">{r.text}</div>
+                </details>
+              ))}
+            </div>
+          )}
         </section>
         <section className="log">
           <h2>Step log</h2>

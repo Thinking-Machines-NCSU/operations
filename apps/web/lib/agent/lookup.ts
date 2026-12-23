@@ -36,7 +36,9 @@ export async function lookup(text: string, scope: { runId: string | null; channe
       from ${driveSections} join ${driveFiles} on ${driveFiles.id} = ${driveSections.fileId}
       where ${visibleFiles(scope.at)}
       union all
-      select 'message', ${captures.id}, ${captures.id}::text, length(${captures.text}), ''::tsvector, to_tsvector('english', ${captures.text})
+      select 'message', ${captures.id}, ${captures.id}::text, length(${captures.text}),
+        case when ${captures.source} = 'gmail' then to_tsvector('english', ${captures.context} || ' ' || ${captures.author}) else ''::tsvector end,
+        to_tsvector('english', ${captures.text})
       from ${captures}
       where ${captures.channelId} in (${channels}) and ${captures.postedAt} < ${at} and ${captures.postedAt} >= ${scope.since.toISOString()}::timestamptz
       union all

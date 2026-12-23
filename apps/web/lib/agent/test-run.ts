@@ -7,14 +7,16 @@ import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
 import { changesOnly } from "../drive/text";
+import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { briefMessages, trimBrief } from "./brief";
 import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { lookup, ownedBy } from "./lookup";
+import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
-/** Everything a run can replay: the Discord channels, plus changes to the club's Drive folder. */
-export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive" };
+/** Everything a run can replay: the Discord channels, changes to the club's Drive folder, and the club's email. */
+export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive", [GMAIL_CHANNEL]: "Email" };
 
 const TZ = "America/New_York";
 /** Messages posted within this long of a batch's first message are handled together, as they would be live. */
@@ -111,7 +113,7 @@ const timeLabel = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: TZ, hou
 
 function formatMessage(ref: string, c: Capture, text = c.text) {
   const when = c.postedAt ? `${weekday(dayKey(c.postedAt)).slice(0, 3)} ${timeLabel(c.postedAt)}` : "";
-  return `${ref} ${c.context ?? ""} ${c.author ?? "?"} (${when}): ${text}`;
+  return `${ref} ${c.context ?? ""} ${c.author ?? "?"} (${when}): ${quoteMail(c, text)}`;
 }
 
 function formatItem(i: ClubItem) {
@@ -330,8 +332,8 @@ export async function executeTestRun(runId: string) {
     const since = easternMidnight(addDays(run.fromDate, -HISTORY_DAYS));
 
     // 1. Import from Discord (saved as captures, so sources can be shown on hover), with some history for context.
-    // Drive changes are already saved as they happen.
-    const fetched = (await Promise.all(run.channelIds.filter((id) => id !== DRIVE_CHANNEL).map((id) => fetchChannelMessages(id, since, to)))).flat();
+    // Drive changes and email are already saved as they happen.
+    const fetched = (await Promise.all(run.channelIds.filter((id) => id in CLUB_CHANNELS).map((id) => fetchChannelMessages(id, since, to)))).flat();
     await saveMessagesAsCaptures(fetched);
     const msgs = await db
       .select()
@@ -352,12 +354,15 @@ export async function executeTestRun(runId: string) {
     let { brief, briefDay, messageRefs } = await loadBrief(scope, docs);
     const refs = numberMessages(msgs, messageRefs);
     const fresh = refs.filter((r) => (run.live ? isNew(r.capture) : r.capture.postedAt! >= from));
-    const batches = splitIntoBatches(fresh);
+    const emails = await loadEmails(msgs);
+    const batches = separateOutsideMail(splitIntoBatches(fresh), emails);
     const seen = refs.filter((r) => !fresh.includes(r) && (!fresh[0] || r.capture.postedAt! <= fresh[0].capture.postedAt!));
     await db.update(testRuns).set({ messageCount: Object.fromEntries(batches.map((b) => [b.key, b.refs.length])) }).where(eq(testRuns.id, runId));
 
     const team = await officerList();
-    const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS];
+    const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
+    const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS, ...(hasMail ? MAIL_TOOL_DEFS : [])];
+    const rules = hasMail ? SYSTEM_PROMPT + MAIL_RULES : SYSTEM_PROMPT;
 
     /** One paid call: checks the run is still going and under its limit first, and adds up the cost. Null if stopped. */
     const callModel = async (batch: string, messages: ChatMessage[], tools: ToolDef[], options?: { think: boolean }): Promise<ChatResult | null> => {
@@ -391,10 +396,10 @@ export async function executeTestRun(runId: string) {
 
       // The day's first wake-up rewrites the brief. It then stays the same all day, so it's cached with the rules.
       if (day !== briefDay) {
-        const recent = seen.filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)));
+        const recent = seen.filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)) && !isOutside(emails, r.capture));
         const res = await callModel(batch, await briefMessages({
           header, at, docs, previous: brief, items,
-          messages: recent.map((r) => `[${dayKey(r.capture.postedAt!).slice(5)}] ${formatMessage(r.ref, r.capture, changesOnly(r.capture.text))}`).join("\n"),
+          messages: recent.map((r) => `[${dayKey(r.capture.postedAt!).slice(5)}] ${formatMessage(r.ref, r.capture, shortText(r.capture))}`).join("\n"),
         }), [], { think: false });
         if (!res) return;
         const written = res.finishReason === "length" ? "" : (res.message.content ?? "").trim();
@@ -407,20 +412,22 @@ export async function executeTestRun(runId: string) {
           error: written ? undefined : "The model didn't finish the brief, so the previous one was kept" });
       }
 
-      const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...seen, ...newRefs], since, docs, at, lookupsLeft: MAX_LOOKUPS };
-      const earlier = seen.slice(-CONTEXT_MESSAGES);
+      // Decided by who sent the messages, before the model sees anything.
+      const mail: Mail = { emails, limited: newRefs.some((r) => isOutside(emails, r.capture)) };
+      const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...seen, ...newRefs], since, docs, at, lookupsLeft: MAX_LOOKUPS, mail };
+      const earlier = earlierMessages(seen, newRefs, mail, CONTEXT_MESSAGES);
       const prompt = [
         header,
         `\nOfficers:\n${team}`,
         `\nCurrent items:\n${items}`,
-        earlier.length ? `\nEarlier messages (already handled, for context only):\n${earlier.map((r) => formatMessage(r.ref, r.capture, changesOnly(r.capture.text))).join("\n")}` : "",
+        earlier.length ? `\nEarlier messages (already handled, for context only):\n${earlier.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n")}` : "",
         `\nNew messages:\n${await formatNew(scope, newRefs)}`,
       ].join("\n");
       const user = `${prompt}\n${await pointers(newRefs, prompt, ctx)}`.trimEnd();
 
       // Most stable first: the provider's cache covers everything up to the first difference.
       const messages: ChatMessage[] = [
-        { role: "system", content: brief ? `${SYSTEM_PROMPT}\n\nClub brief (${briefDay}):\n${brief}` : SYSTEM_PROMPT },
+        { role: "system", content: brief ? `${rules}\n\nClub brief (${briefDay}):\n${brief}` : rules },
         { role: "user", content: user },
       ];
       await appendStep(runId, { batch, text: `Input (${newRefs.length} new message${newRefs.length === 1 ? "" : "s"}):\n${user}` });

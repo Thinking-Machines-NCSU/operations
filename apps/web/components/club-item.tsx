@@ -30,7 +30,7 @@ export function ClubItemRow({ item, sources, children }: { item: ClubItem; sourc
           <blockquote key={s.id}>
             <div className="small"><strong>{s.author}</strong> <span className="muted">{s.context} · {when(s.postedAt)}</span></div>
             <div className="msg">{changesOnly(s.text)}</div>
-            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : "Open in Discord"}</a>}
+            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : s.source === "gmail" ? "Open in Gmail" : "Open in Discord"}</a>}
           </blockquote>
         ))}
       </div>

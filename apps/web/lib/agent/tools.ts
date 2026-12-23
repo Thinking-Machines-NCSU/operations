@@ -6,6 +6,7 @@ import { citeSection, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { excerpt, lookup, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
+import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
 
@@ -103,6 +104,7 @@ export type ToolContext = {
   docs: DocRefs;
   /** "Now" for the agent. */
   at: Date;
+  mail: Mail;
 };
 
 export type MessageRef = { ref: string; capture: Capture };
@@ -211,7 +213,7 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolContext): 
 
 const said = (m: MessageRef, text = m.capture.text) => {
   const day = m.capture.postedAt?.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" });
-  return `${m.ref} ${m.capture.context ?? ""} ${m.capture.author ?? "?"} (${day}): ${text}`;
+  return `${m.ref} ${m.capture.context ?? ""} ${m.capture.author ?? "?"} (${day}): ${quoteMail(m.capture, text)}`;
 };
 
 /** One line about a match, with a ref the agent can read or cite. */
@@ -219,7 +221,9 @@ export function describeHit(h: Hit, ctx: ToolContext, length: number) {
   if (h.kind === "doc") return `${ctx.docs.add(h.doc)} “${h.doc.file.name}” ${h.doc.section.heading}: ${excerpt(h.doc.section.text, h.words, length)}`;
   if (h.kind === "item") return `${h.item.ref} [${h.item.kind}${h.item.done ? ", done" : ""}] ${h.item.title}${h.item.assignee ? ` (${h.item.assignee})` : ""}`;
   const m = ctx.timeline.find((t) => t.capture.id === h.captureId);
-  return m ? said(m, excerpt(m.capture.text, h.words, length)) : "";
+  // Outside email is left out until the batch is limited (see mail.ts).
+  if (!m || (isOutside(ctx.mail.emails, m.capture) && !ctx.mail.limited)) return "";
+  return said(m, excerpt(m.capture.text, h.words, length));
 }
 
 async function readRef(ref: string, ctx: ToolContext) {
@@ -228,14 +232,18 @@ async function readRef(ref: string, ctx: ToolContext) {
   const i = ctx.timeline.findIndex((m) => m.ref === ref);
   if (i >= 0) {
     // Nearby messages in the same channel, so a short reply makes sense.
-    const channel = ctx.timeline.filter((m) => m.capture.channelId === ctx.timeline[i]!.capture.channelId);
+    const thread = ctx.mail.emails.get(ctx.timeline[i]!.capture.id)?.threadId; // For an email, the ones in its thread.
+    const channel = ctx.timeline.filter((m) => m.capture.channelId === ctx.timeline[i]!.capture.channelId && ctx.mail.emails.get(m.capture.id)?.threadId === thread);
     const at = channel.indexOf(ctx.timeline[i]!);
-    return channel.slice(Math.max(0, at - 5), at + 6).map((m) => (m.ref === ref ? said(m) : said(m, changesOnly(m.capture.text)))).join("\n");
+    const shown = channel.slice(Math.max(0, at - 5), at + 6);
+    markShown(ctx.mail, shown.map((m) => m.capture));
+    return shown.map((m) => (m.ref === ref ? said(m) : said(m, changesOnly(m.capture.text)))).join("\n");
   }
   if (/^d\d+$/.test(ref)) throw new ToolError(`${ref} has been edited since the brief was written; search for it instead`);
   const item = await findItem(ctx, ref);
   // Sources can be older than the timeline, so read them from the database.
   const rows = item.sourceIds.length ? await getDb().select().from(captures).where(inArray(captures.id, item.sourceIds)).orderBy(asc(captures.postedAt)) : [];
+  markShown(ctx.mail, rows);
   const from = rows.map((c): MessageRef => ctx.timeline.find((m) => m.capture.id === c.id) ?? { ref: "-", capture: c });
   return [
     `${item.ref} [${item.kind}${item.done ? ", done" : ""}] ${item.title}`,
@@ -248,9 +256,15 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
   const db = getDb();
   const now = new Date();
   if ((name === "search" || name === "read") && ctx.lookupsLeft-- <= 0) return "No lookups left for these messages. Decide with what you have.";
+  if (ctx.mail.limited) {
+    const allowed = await limitForOutsideMail(name, a, (ref) => findItem(ctx, ref));
+    if (typeof allowed === "string") throw new ToolError(allowed);
+    a = allowed;
+  }
   switch (name) {
     case "search": {
       const hits = await lookup(str(a, "query", true)!, ctx, 6);
+      markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
       return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n") || "Nothing found";
     }
     case "read":
@@ -312,6 +326,8 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       }).where(eq(clubItems.id, item.id));
       return `Deleted ${item.ref}`;
     }
+    case "draft_reply":
+      return draftReply(a, ctx);
     default:
       throw new ToolError(`unknown tool ${name}`);
   }
