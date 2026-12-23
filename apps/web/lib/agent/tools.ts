@@ -1,6 +1,6 @@
 import "server-only";
 import { captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole } from "@operations/core";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { citeSection, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
@@ -75,6 +75,14 @@ export const TOOL_DEFS: ToolDef[] = [
     sources,
   }, ["ref", "reason", "sources"]),
 ];
+
+/** The part of its context the agent chooses: messages and doc sections it wants to keep seeing. */
+export const MAX_PINS = 8;
+const PIN_DAYS = 7;
+export const PIN_TOOL_DEF = fn("pin", "Keep messages or doc sections in view for the next week. You'll see their actual text each time, so there's nothing to rewrite. Pin the same refs again to keep them longer.", {
+  sources: { type: "array", items: { type: "string" }, description: "Refs to keep in view: messages (m12) or doc sections (d3)." },
+  why: { type: "string", description: "Why it matters later, in a few words, e.g. \"nobody answered this\"." },
+}, ["sources", "why"]);
 
 export const LOOKUP_TOOL_DEFS: ToolDef[] = [
   fn("search", "Search everything the club has: Drive docs, past Discord messages, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
@@ -182,12 +190,19 @@ async function findItem(ctx: ToolContext, ref: string | undefined, kind?: ClubIt
 }
 
 async function nextRef(ctx: ToolContext, kind: ClubItem["kind"]) {
-  const prefix = kind === "task" ? "t" : kind === "event" ? "e" : "f";
+  const prefix = { task: "t", event: "e", memory: "f", pin: "p" }[kind];
   const [row] = await getDb()
     .select({ n: sql<number>`count(*)::int` })
     .from(clubItems)
     .where(and(ownedBy(ctx.runId), eq(clubItems.kind, kind)));
   return `${prefix}${(row?.n ?? 0) + 1}`;
+}
+
+/** Pins still worth showing. One is dropped on its own once every source it points to is behind a task, event or memory. */
+export async function activePins(runId: string | null, today: string) {
+  const items = await getDb().select().from(clubItems).where(and(ownedBy(runId), isNull(clubItems.deletedAt))).orderBy(asc(clubItems.createdAt));
+  const coveredBy = (id: string) => items.find((i) => i.kind !== "pin" && i.sourceIds.includes(id))?.ref;
+  return { pins: items.filter((i) => i.kind === "pin" && i.date! >= today && !i.sourceIds.every(coveredBy)), coveredBy };
 }
 
 const mergeSources = (existing: string[], added: string[]) => [...new Set([...existing, ...added])];
@@ -209,7 +224,7 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolContext): 
   }
 }
 
-const said = (m: MessageRef, text = m.capture.text) => {
+export const said = (m: MessageRef, text = m.capture.text) => {
   const day = m.capture.postedAt?.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" });
   return `${m.ref} ${m.capture.context ?? ""} ${m.capture.author ?? "?"} (${day}): ${text}`;
 };
@@ -302,6 +317,24 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
         title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       }).where(eq(clubItems.id, item.id));
       return `Updated memory ${item.ref}`;
+    }
+    case "pin": {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(ctx.at);
+      const until = new Date(Date.parse(today) + PIN_DAYS * 86_400_000).toISOString().slice(0, 10);
+      const why = str(a, "why", true)!;
+      const ids = await sourceIds(a, ctx);
+      const { pins, coveredBy } = await activePins(ctx.runId, today);
+      const covering = ids.map(coveredBy);
+      if (covering.every(Boolean)) throw new ToolError(`already kept in ${[...new Set(covering)].join(", ")}; put anything missing in its notes instead`);
+      const same = pins.find((p) => ids.every((id) => p.sourceIds.includes(id)));
+      if (same) {
+        await db.update(clubItems).set({ title: why, date: until, updatedAt: now }).where(eq(clubItems.id, same.id));
+        return `Kept ${same.ref} until ${until}`;
+      }
+      if (pins.length >= MAX_PINS) throw new ToolError(`you already have ${MAX_PINS} pins; delete one first`);
+      const ref = await nextRef(ctx, "pin");
+      await db.insert(clubItems).values({ runId: ctx.runId, kind: "pin", ref, title: why, date: until, sourceIds: ids, createdInBatch: ctx.batch });
+      return `Pinned as ${ref} until ${until}`;
     }
     case "delete_item": {
       const item = await findItem(ctx, str(a, "ref", true));

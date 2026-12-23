@@ -1,0 +1,1 @@
+ALTER TYPE "public"."test_item_kind" ADD VALUE 'pin';

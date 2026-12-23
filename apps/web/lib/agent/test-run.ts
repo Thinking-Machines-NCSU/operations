@@ -11,7 +11,7 @@ import { briefMessages, trimBrief } from "./brief";
 import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { lookup, ownedBy } from "./lookup";
-import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
+import { activePins, describeHit, DocRefs, LOOKUP_TOOL_DEFS, MAX_PINS, PIN_TOOL_DEF, runTool, said, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
 /** Everything a run can replay: the Discord channels, plus changes to the club's Drive folder. */
 export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive" };
@@ -37,6 +37,8 @@ const MAX_MEMORIES = 40;
 /** Things officers deleted that the agent is told not to add again. */
 const MAX_REJECTED = 15;
 const REJECTED_DAYS = 60;
+/** Text shown per pinned message or section. */
+const PIN_CHARS = 500;
 /** Finished tasks still shown to the agent, so it doesn't create them again. */
 const RECENT_DONE = 10;
 /** Model calls allowed per batch. */
@@ -83,6 +85,16 @@ When you're done, reply with one short line summarizing what you did.
 
 Club handbook:
 ${CLUB_HANDBOOK}`;
+
+/** On trial: replays with and without it decide whether it stays. */
+const PINS = process.env.AGENT_PINS === "1";
+const PINS_PROMPT = `
+
+Pins:
+- "Pinned by you" is the part of your context you control: up to ${MAX_PINS} messages or doc sections you chose to keep seeing. Without a pin, a message drops out of view after about 20 more.
+- Pin something when it will matter later and has no other home: a question nobody answered, an idea people liked but didn't decide on, a remark that explains something still going on.
+- If it belongs in a task, event or memory, put it there instead. Those are already in view, and so are their notes. Most wake-ups need no pin.
+- When a pin is answered or stops mattering, delete it.`;
 
 // ---------------------------------------------------------------------------------------------
 // Dates (Eastern time)
@@ -170,6 +182,21 @@ async function snapshot(runId: string | null, today: string) {
     memories.length > MAX_MEMORIES && `(${memories.length - MAX_MEMORIES} older memories not shown; search finds them)`,
     rejected.length && `\nDeleted by officers:\n${rejected.map((i) => `- [${i.kind}] ${i.title}`).join("\n")}`,
   ].filter(Boolean).join("\n");
+}
+
+async function formatPins(runId: string | null, today: string, timeline: MessageRef[]) {
+  const { pins } = await activePins(runId, today);
+  const ids = pins.flatMap((p) => p.sourceIds);
+  const rows = ids.length ? await getDb().select().from(captures).where(inArray(captures.id, ids)).orderBy(asc(captures.postedAt)) : [];
+  return pins
+    .map((p) => {
+      const from = rows.filter((c) => p.sourceIds.includes(c.id)).map((c) => {
+        const text = changesOnly(c.text);
+        return `  ${said(timeline.find((m) => m.capture.id === c.id) ?? { ref: "-", capture: c }, text.length > PIN_CHARS ? `${text.slice(0, PIN_CHARS)}…` : text)}`;
+      });
+      return `${p.ref} ${p.title} (until ${p.date})\n${from.join("\n")}`;
+    })
+    .join("\n") || "(none)";
 }
 
 /** The date, the coming days, and which of them are meetings according to the club's own schedule. */
@@ -357,7 +384,8 @@ export async function executeTestRun(runId: string) {
     await db.update(testRuns).set({ messageCount: Object.fromEntries(batches.map((b) => [b.key, b.refs.length])) }).where(eq(testRuns.id, runId));
 
     const team = await officerList();
-    const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS];
+    const tools = [...TOOL_DEFS, ...(PINS ? [PIN_TOOL_DEF] : []), ...LOOKUP_TOOL_DEFS];
+    const rules = PINS ? SYSTEM_PROMPT + PINS_PROMPT : SYSTEM_PROMPT;
 
     /** One paid call: checks the run is still going and under its limit first, and adds up the cost. Null if stopped. */
     const callModel = async (batch: string, messages: ChatMessage[], tools: ToolDef[], options?: { think: boolean }): Promise<ChatResult | null> => {
@@ -413,6 +441,7 @@ export async function executeTestRun(runId: string) {
         header,
         `\nOfficers:\n${team}`,
         `\nCurrent items:\n${items}`,
+        PINS ? `\nPinned by you:\n${await formatPins(scope, day, seen)}` : "",
         earlier.length ? `\nEarlier messages (already handled, for context only):\n${earlier.map((r) => formatMessage(r.ref, r.capture, changesOnly(r.capture.text))).join("\n")}` : "",
         `\nNew messages:\n${await formatNew(scope, newRefs)}`,
       ].join("\n");
@@ -420,7 +449,7 @@ export async function executeTestRun(runId: string) {
 
       // Most stable first: the provider's cache covers everything up to the first difference.
       const messages: ChatMessage[] = [
-        { role: "system", content: brief ? `${SYSTEM_PROMPT}\n\nClub brief (${briefDay}):\n${brief}` : SYSTEM_PROMPT },
+        { role: "system", content: brief ? `${rules}\n\nClub brief (${briefDay}):\n${brief}` : rules },
         { role: "user", content: user },
       ];
       await appendStep(runId, { batch, text: `Input (${newRefs.length} new message${newRefs.length === 1 ? "" : "s"}):\n${user}` });

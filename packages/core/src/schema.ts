@@ -223,7 +223,7 @@ export const agentActions = pgTable(
 
 export const TEST_RUN_STATUSES = ["running", "done", "failed"] as const;
 export const testRunStatus = pgEnum("test_run_status", TEST_RUN_STATUSES);
-export const TEST_ITEM_KINDS = ["task", "event", "memory"] as const;
+export const TEST_ITEM_KINDS = ["task", "event", "memory", "pin"] as const;
 export const testItemKind = pgEnum("test_item_kind", TEST_ITEM_KINDS);
 
 export type TestStep = {
@@ -271,7 +271,7 @@ export const clubItems = pgTable(
     notes: text("notes"),
     role: clubRole("role"),
     assignee: text("assignee"),
-    /** Task due date or event date, YYYY-MM-DD. */
+    /** Task due date, event date, or the last day a pin is shown. YYYY-MM-DD. */
     date: text("date"),
     startTime: text("start_time"),
     endTime: text("end_time"),

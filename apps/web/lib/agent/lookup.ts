@@ -43,7 +43,7 @@ export async function lookup(text: string, scope: { runId: string | null; channe
       select 'item', ${clubItems.id}, ${clubItems.id}::text, length(${clubItems.title}), to_tsvector('english', ${clubItems.title}),
         to_tsvector('english', coalesce(${clubItems.notes}, '') || ' ' || coalesce(${clubItems.assignee}, ''))
       from ${clubItems}
-      where ${ownedBy(scope.runId)} and ${clubItems.deletedAt} is null
+      where ${ownedBy(scope.runId)} and ${clubItems.kind} <> 'pin' and ${clubItems.deletedAt} is null
     ),
     words as (select lexeme, quote_literal(lexeme)::tsquery as q from unnest(to_tsvector('english', ${text})) where length(lexeme) > 2),
     matches as (
