@@ -87,8 +87,27 @@ function lineKey(line: string) {
   return words ? `${checked}${struck}|${words}` : "";
 }
 
-/** What changed between two versions, as "+ added" and "- removed" lines under their headings. Null if nothing did. */
-export function describeChanges(before: Section[], after: Section[], limit = 3000): string | null {
+/** Starts the part of a change that shows sections as they read now. */
+const NOW_MARKER = "\n\nBackground only, not new (how these sections read now; create nothing from this part):\n";
+/** Just the added and removed lines, for places that don't need the surrounding text. */
+export const changesOnly = (text: string) => text.split(NOW_MARKER)[0]!;
+
+/** Words of a line, ignoring styling and whether it's checked off. */
+const wordsOf = (line: string) => lineKey(line).split("|").slice(1).join("|");
+
+/** Lines a change removed or added, as comparable words → the line itself. */
+export function changedLines(text: string, sign: "+" | "-") {
+  const out = new Map<string, string>();
+  for (const l of changesOnly(text).split("\n")) if (l.startsWith(`${sign} `)) { const w = wordsOf(l.slice(2)); if (w) out.set(w, l.slice(2)); }
+  return out;
+}
+export const lineWords = (text: string) => new Set(text.split("\n").map(wordsOf).filter(Boolean));
+
+/**
+ * What changed between two versions: "+ added" and "- removed" lines under their headings, then the changed sections
+ * in full as they read now. Never shortened: a missing line could be the one a task depends on. Null if nothing changed.
+ */
+export function describeChanges(before: Section[], after: Section[]): string | null {
   const count = (sections: Section[]) => {
     const m = new Map<string, number>();
     for (const s of sections) for (const l of s.text.split("\n")) { const k = lineKey(l); if (k) m.set(k, (m.get(k) ?? 0) + 1); }
@@ -102,14 +121,22 @@ export function describeChanges(before: Section[], after: Section[], limit = 300
       if (!k) continue;
       const n = left.get(k) ?? 0;
       if (n > 0) left.set(k, n - 1);
-      else groups.set(s.heading, [...(groups.get(s.heading) ?? []), `${sign} ${l.trim().slice(0, 600)}`]);
+      else groups.set(s.heading, [...(groups.get(s.heading) ?? []), `${sign} ${l.trim()}`]);
     }
     return groups;
   };
   const added = only(after, count(before), "+");
   const removed = only(before, count(after), "-");
-  const headings = [...new Set([...added.keys(), ...removed.keys()])];
+  const headings = [...new Set([...removed.keys(), ...added.keys()])];
   if (!headings.length) return null;
-  const text = headings.map((h) => [h && `[${h}]`, ...(removed.get(h) ?? []), ...(added.get(h) ?? [])].filter(Boolean).join("\n")).join("\n");
-  return text.length > limit ? `${text.slice(0, limit)}\n… (more changes not shown)` : text;
+  const stillThere = new Set(after.map((s) => s.heading));
+  const changes = headings
+    .map((h) => [`[${h || "Top of doc"}]${stillThere.has(h) ? "" : " (whole section removed)"}`, ...(removed.get(h) ?? []), ...(added.get(h) ?? [])].join("\n"))
+    .join("\n");
+  // A section that's entirely new is already shown line by line.
+  const context = after.filter((s) => {
+    const lines = s.text.split("\n").filter((l) => lineKey(l)).length;
+    return headings.includes(s.heading) && (added.get(s.heading)?.length ?? 0) < lines;
+  });
+  return changes + (context.length ? NOW_MARKER + context.map((s) => `[${s.heading || "Top of doc"}]\n${s.text}`).join("\n\n") : "");
 }

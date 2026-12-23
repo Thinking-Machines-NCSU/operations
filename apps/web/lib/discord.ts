@@ -35,8 +35,16 @@ function botToken() {
 }
 
 async function discordGet<T>(path: string): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bot ${botToken()}` }, cache: "no-store" });
+  // Reads only, so retrying is safe: wait out rate limits and brief connection drops.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API}${path}`, { headers: { Authorization: `Bot ${botToken()}` }, cache: "no-store" });
+    } catch (e) {
+      if (attempt >= 2) throw new Error(`Discord connection failed: ${e instanceof Error ? e.message : String(e)}`);
+      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      continue;
+    }
     if (res.status === 429) {
       const body = (await res.json().catch(() => ({}))) as { retry_after?: number };
       await new Promise((r) => setTimeout(r, Math.ceil((body.retry_after ?? 1) * 1000)));

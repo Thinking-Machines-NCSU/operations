@@ -13,27 +13,6 @@ const sectionColumns = {
 /** Files that existed at `at`, so a replay of October can't read a doc started in December. Their text is today's. */
 const visibleAt = (at: Date) => and(isNull(driveFiles.removedAt), lte(driveFiles.createdTime, at));
 
-export async function hasDocs() {
-  const [row] = await getDb().select({ id: driveSections.id }).from(driveSections).limit(1);
-  return Boolean(row);
-}
-
-/** Sections matching any of the words, best first. */
-export async function searchDocs(query: string, at: Date, limit = 5): Promise<(DocHit & { snippet: string })[]> {
-  const q = sql`replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery`;
-  return getDb()
-    .select({
-      file: driveFiles,
-      section: sectionColumns,
-      snippet: sql<string>`ts_headline('english', ${driveSections.text}, ${q}, 'MaxWords=45, MinWords=20, MaxFragments=2, StartSel="", StopSel=""')`,
-    })
-    .from(driveSections)
-    .innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
-    .where(and(visibleAt(at), sql`${driveSections.search} @@ ${q}`))
-    .orderBy(desc(sql`ts_rank_cd(${driveSections.search}, ${q}, 1)`), desc(driveFiles.modifiedTime))
-    .limit(limit);
-}
-
 export type ScheduledMeeting = { date: string; topic: string; schedule: DocHit; plan?: DocHit };
 
 /** Meeting dates from every "Schedule" table in the club docs, each with its week-by-week plan section if there is one. */

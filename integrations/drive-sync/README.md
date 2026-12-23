@@ -28,7 +28,8 @@ takes a few checks to copy fully.
   This goes by headings and wording, so it can miss a password with no label. Keep logins out of these docs.
 - Text is copied from Docs, Slides, text files and the first sheet of a spreadsheet. For other files (images, PDFs),
   only names and activity.
-- Text is copied about 4 minutes after someone stops editing, or after 30 minutes of nonstop editing.
+- The script checks every 5 minutes, but the agent hears about changes only after the whole folder has been quiet for
+  30 minutes, or 2 hours after the first change if people are still working. That wait is set in the app, not here.
 - Files outside the folder aren't seen, even if a doc links to them.
 - Google's log doesn't name who did something. The app shows a name for edits, new files and comments, not for moves,
   renames or deletes.

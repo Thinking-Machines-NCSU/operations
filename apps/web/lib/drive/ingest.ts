@@ -1,6 +1,6 @@
 import "server-only";
 import { captures, driveEvents, driveFiles, driveSections, syncState, type OpsDb } from "@operations/core";
-import { and, asc, eq, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, max, min, notInArray, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { describeChanges, isPrivate, splitSections } from "./text";
 
@@ -12,10 +12,10 @@ const STATE_KEY = "drive";
 /** Google can log activity a little late, so each check re-reads this much. Events are saved once regardless. */
 const OVERLAP_MS = 10 * 60_000;
 const WALK_EVERY_MS = 24 * 3_600_000;
-/** Copy text once a file has been left alone this long, so half-typed lines aren't read... */
-const QUIET_MS = 4 * 60_000;
-/** ...but don't wait longer than this during a long editing session. */
-const MAX_WAIT_MS = 30 * 60_000;
+/** The agent hears about changes once the whole folder has been left alone this long, as one update... */
+const QUIET_MS = 30 * 60_000;
+/** ...or this long after the first change, if people are still working. */
+const MAX_WAIT_MS = 2 * 3_600_000;
 const TEXTS_PER_CHECK = 25;
 
 /** Types the script can send as text. */
@@ -167,10 +167,17 @@ async function saveFiles(files: FileIn[], complete: boolean) {
 /** Actions worth telling the agent about. Edits arrive as text changes; sharing and settings are only logged. */
 const NEWS: Record<string, string> = { create: "added", rename: "renamed", move: "moved", delete: "deleted", restore: "restored" };
 
-async function addCapture(tx: Tx, c: { ref: string; author: string | null; context: string; text: string; url: string | null; at: Date }) {
+const stamp = (d: Date) =>
+  d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/**
+ * Saves news for the agent. postedAt is when the agent hears it, so everything in one update has about the same time;
+ * null means it's being held until the folder is quiet. When it happened is part of the context.
+ */
+async function addCapture(tx: Tx, c: { ref: string; author: string | null; context: string; text: string; url: string | null; at: Date; postedAt: Date | null }) {
   await tx
     .insert(captures)
-    .values({ source: "google_drive", externalRef: c.ref, author: c.author, channelId: DRIVE_CHANNEL, context: c.context, text: c.text, url: c.url, postedAt: c.at })
+    .values({ source: "google_drive", externalRef: c.ref, author: c.author, channelId: DRIVE_CHANNEL, context: `${c.context}, ${stamp(c.at)}`, text: c.text, url: c.url, postedAt: c.postedAt })
     .onConflictDoNothing();
 }
 
@@ -197,7 +204,7 @@ async function saveActivity(events: EventIn[], comments: CommentIn[], until: str
       if (!verb || mime === FOLDER || (e.action === "create" && TEXT_TYPES.includes(mime))) continue;
       const name = file?.name ?? e.title ?? "a file";
       await addCapture(tx, {
-        ref: `event:${key}`, author: actor ?? null, context: `Google Drive “${name}”`, url: file?.url ?? null, at: new Date(at),
+        ref: `event:${key}`, author: actor ?? null, context: `Google Drive “${name}”`, url: file?.url ?? null, at: new Date(at), postedAt: null,
         text: `File ${verb}: ${e.title ?? name}${e.detail ? ` (${e.detail})` : ""}${file?.path ? ` in ${file.path}` : ""}`,
       });
     }
@@ -205,24 +212,44 @@ async function saveActivity(events: EventIn[], comments: CommentIn[], until: str
       if (Date.parse(c.at) < startedAt || isPrivate(c.text)) continue;
       const file = files.get(c.fileId);
       await addCapture(tx, {
-        ref: `comment:${c.id}`, author: c.author ?? null, context: `Comment in Google Drive “${file?.name ?? "a file"}”`, url: file?.url ?? null, at: new Date(c.at), text: c.text,
+        ref: `comment:${c.id}`, author: c.author ?? null, context: `Comment in Google Drive “${file?.name ?? "a file"}”`, url: file?.url ?? null, at: new Date(c.at), postedAt: null, text: c.text,
       });
     }
     await tx.update(syncState).set({ cursor: until, lastRunAt: new Date() }).where(eq(syncState.key, STATE_KEY));
   });
 
-  const now = Date.now();
+  const ready = await folderIsReady(new Date(startedAt));
+  if (ready) await getDb().update(captures).set({ postedAt: new Date() }).where(held);
   const wanted = await getDb()
     .select({ id: driveFiles.id, mimeType: driveFiles.mimeType })
     .from(driveFiles)
-    .where(and(
-      isNotNull(driveFiles.staleSince),
-      isNull(driveFiles.removedAt),
-      or(lte(driveFiles.modifiedTime, new Date(now - QUIET_MS)), lte(driveFiles.staleSince, new Date(now - MAX_WAIT_MS))),
-    ))
+    .where(and(waiting, ready ? undefined : background(new Date(startedAt))))
     .orderBy(asc(driveFiles.staleSince))
     .limit(TEXTS_PER_CHECK);
   return { ok: true, needText: wanted };
+}
+
+const held = and(eq(captures.source, "google_drive"), eq(captures.channelId, DRIVE_CHANNEL), isNull(captures.postedAt));
+const waiting = and(isNotNull(driveFiles.staleSince), isNull(driveFiles.removedAt));
+/** Files from before we started watching. Their first copy isn't news, so it doesn't wait. */
+const background = (startedAt: Date) => and(isNull(driveFiles.textVersion), sql`${driveFiles.createdTime} < ${startedAt.toISOString()}::timestamptz`);
+
+/** Whether changes are waiting and it's time to pass them on: nobody has touched the folder lately, or it's been too long. */
+async function folderIsReady(startedAt: Date) {
+  const db = getDb();
+  const [files] = await db
+    .select({ first: min(driveFiles.staleSince), last: max(driveFiles.modifiedTime) })
+    .from(driveFiles)
+    .where(and(waiting, sql`not (${background(startedAt)})`));
+  const [news] = await db.select({ first: min(captures.createdAt) }).from(captures).where(held);
+  const first = Math.min(...[files?.first, news?.first].flatMap((d) => (d ? [d.getTime()] : [])));
+  if (first === Infinity) return false;
+  const [activity] = await db
+    .select({ last: max(driveEvents.at) })
+    .from(driveEvents)
+    .where(inArray(driveEvents.action, ["edit", "comment", ...Object.keys(NEWS)]));
+  const last = Math.max(files?.last?.getTime() ?? 0, activity?.last?.getTime() ?? 0);
+  return Date.now() - last >= QUIET_MS || Date.now() - first >= MAX_WAIT_MS;
 }
 
 // --- Text --------------------------------------------------------------------------------------
@@ -258,7 +285,7 @@ async function saveText(fileId: string, text: string, modifiedTime: string) {
     const changes = describeChanges(before, after);
     if (changes) {
       await addCapture(tx, {
-        ref: `edit:${fileId}:${version.toISOString()}`, author: file.lastModifiedBy, context: `Google Drive “${file.name}”`, url: file.url, at: version,
+        ref: `edit:${fileId}:${version.toISOString()}`, author: file.lastModifiedBy, context: `Google Drive “${file.name}”`, url: file.url, at: version, postedAt: new Date(),
         text: `${isNew ? "New doc" : "Doc edited"}:\n${changes}`,
       });
     }

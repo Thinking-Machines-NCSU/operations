@@ -2,7 +2,9 @@ import "server-only";
 import { CLUB_ROLES, testItems, type ClubRole, type TestItem } from "@operations/core";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { citeSection, searchDocs, type DocHit } from "../drive/search";
+import { citeSection, type DocHit } from "../drive/search";
+import { changesOnly } from "../drive/text";
+import { excerpt, lookup, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
@@ -74,13 +76,12 @@ export const TOOL_DEFS: ToolDef[] = [
   }, ["ref", "reason", "sources"]),
 ];
 
-/** Added when club docs have been synced from Drive. */
-export const DOC_TOOL_DEFS: ToolDef[] = [
-  fn("search_docs", "Search the club's Google Drive docs (meeting plans, topics, roles, contacts, past semesters). Returns the best sections with short excerpts.", {
-    query: { type: "string", description: "A few keywords, e.g. \"midtraining slides\"." },
+export const LOOKUP_TOOL_DEFS: ToolDef[] = [
+  fn("search", "Search everything the club has: Drive docs, past Discord messages, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
+    query: { type: "string", description: "A few specific words, e.g. \"midtraining slides\". Names and topics work best." },
   }, ["query"]),
-  fn("read_section", "Read a whole doc section.", {
-    ref: { type: "string", description: "Doc ref, e.g. d3." },
+  fn("read", "Read one thing in full by its ref: a doc section (d3), a message with the conversation around it (m41), or an item with its sources (t2).", {
+    ref: { type: "string" },
   }, ["ref"]),
 ];
 
@@ -91,13 +92,19 @@ export const DOC_TOOL_DEFS: ToolDef[] = [
 export type ToolContext = {
   runId: string;
   batch: string;
-  /** Message refs the agent may cite (this batch and earlier), → capture id. */
-  refToCapture: Map<string, string>;
+  channelIds: string[];
+  /** Every message up to now, oldest first. The agent may cite any of them. */
+  timeline: MessageRef[];
+  /** Oldest message in the timeline. */
+  since: Date;
+  lookupsLeft: number;
   /** Doc sections shown to the agent during this run. */
   docs: DocRefs;
   /** "Now" for the agent. */
   at: Date;
 };
+
+export type MessageRef = { ref: string; capture: Capture };
 
 /** Gives each doc section a short ref (d1, d2...) that stays the same for the whole run. */
 export class DocRefs {
@@ -148,7 +155,7 @@ async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one ref");
   const found = refs.map((r) => {
     const ref = typeof r === "string" ? r.trim() : "";
-    const source = ctx.refToCapture.get(ref) ?? ctx.docs.get(ref);
+    const source = ctx.timeline.find((m) => m.ref === ref)?.capture.id ?? ctx.docs.get(ref);
     if (!source) throw new ToolError(`unknown source ref ${JSON.stringify(r)}`);
     return source;
   });
@@ -195,21 +202,49 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolContext): 
   }
 }
 
+const said = (m: MessageRef, text = m.capture.text) => {
+  const day = m.capture.postedAt?.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" });
+  return `${m.ref} ${m.capture.context ?? ""} ${m.capture.author ?? "?"} (${day}): ${text}`;
+};
+
+/** One line about a match, with a ref the agent can read or cite. */
+export function describeHit(h: Hit, ctx: ToolContext, length: number) {
+  if (h.kind === "doc") return `${ctx.docs.add(h.doc)} “${h.doc.file.name}” ${h.doc.section.heading}: ${excerpt(h.doc.section.text, h.words, length)}`;
+  if (h.kind === "item") return `${h.item.ref} [${h.item.kind}${h.item.done ? ", done" : ""}] ${h.item.title}${h.item.assignee ? ` (${h.item.assignee})` : ""}`;
+  const m = ctx.timeline.find((t) => t.capture.id === h.captureId);
+  return m ? said(m, excerpt(m.capture.text, h.words, length)) : "";
+}
+
+async function readRef(ref: string, ctx: ToolContext) {
+  const doc = ctx.docs.get(ref);
+  if (doc) return `“${doc.file.name}” ${doc.section.heading}\n${doc.section.text}`;
+  const i = ctx.timeline.findIndex((m) => m.ref === ref);
+  if (i >= 0) {
+    // Nearby messages in the same channel, so a short reply makes sense.
+    const channel = ctx.timeline.filter((m) => m.capture.channelId === ctx.timeline[i]!.capture.channelId);
+    const at = channel.indexOf(ctx.timeline[i]!);
+    return channel.slice(Math.max(0, at - 5), at + 6).map((m) => (m.ref === ref ? said(m) : said(m, changesOnly(m.capture.text)))).join("\n");
+  }
+  const item = await findItem(ctx, ref);
+  const from = ctx.timeline.filter((m) => item.sourceIds.includes(m.capture.id));
+  return [
+    `${item.ref} [${item.kind}${item.done ? ", done" : ""}] ${item.title}`,
+    item.assignee && `Assignee: ${item.assignee}`, item.date && `Date: ${item.date}`, item.notes && `Notes: ${item.notes}`,
+    from.length && `From:\n${from.map((m) => said(m, changesOnly(m.capture.text))).join("\n")}`,
+  ].filter(Boolean).join("\n");
+}
+
 async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string> {
   const db = getDb();
   const now = new Date();
+  if ((name === "search" || name === "read") && ctx.lookupsLeft-- <= 0) return "No lookups left for these messages. Decide with what you have.";
   switch (name) {
-    case "search_docs": {
-      const hits = await searchDocs(str(a, "query", true)!, ctx.at);
-      if (!hits.length) return "Nothing found";
-      return hits.map((h) => `${ctx.docs.add(h)} “${h.file.name}” ${h.section.heading || "(top of doc)"}: ${h.snippet.replace(/\s+/g, " ")}`).join("\n");
+    case "search": {
+      const hits = await lookup(str(a, "query", true)!, ctx, 6);
+      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n") || "Nothing found";
     }
-    case "read_section": {
-      const ref = str(a, "ref", true)!;
-      const hit = ctx.docs.get(ref);
-      if (!hit) throw new ToolError(`unknown doc ref ${ref}; search first`);
-      return `“${hit.file.name}” ${hit.section.heading}\n${hit.section.text}`;
-    }
+    case "read":
+      return readRef(str(a, "ref", true)!, ctx);
     case "create_task": {
       const ref = await nextRef(ctx, "task");
       await db.insert(testItems).values({

@@ -39,9 +39,10 @@ export class UnknownCostError extends Error {}
 
 /**
  * One model call, never retried. `sessionId` must stay the same for related calls (it keeps caching effective);
- * OpenCode Go rejects requests without it.
+ * OpenCode Go rejects requests without it. `think: false` skips reasoning, for writing jobs where it can use up the
+ * whole reply (only OpenRouter has a switch for it).
  */
-export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId: string): Promise<ChatResult> {
+export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId: string, { think = true } = {}): Promise<ChatResult> {
   const cfg = llmConfig();
   const request = {
     method: "POST",
@@ -54,11 +55,10 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId:
     body: JSON.stringify({
       model: cfg.model,
       messages,
-      tools,
-      tool_choice: "auto",
+      ...(tools.length ? { tools, tool_choice: "auto" } : {}),
       max_tokens: 8000,
       // Keeps the whole session on one host, so the repeated prompt is billed at the cached rate.
-      ...(cfg.provider === "openrouter" ? { session_id: sessionId } : {}),
+      ...(cfg.provider === "openrouter" ? { session_id: sessionId, ...(think ? {} : { reasoning: { enabled: false } }) } : {}),
     }),
     cache: "no-store",
   } as const;

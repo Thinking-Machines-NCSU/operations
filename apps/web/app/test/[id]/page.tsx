@@ -8,6 +8,7 @@ import { requireAdmin } from "@/lib/admin";
 import { RUN_SOURCES } from "@/lib/agent/test-run";
 import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
+import { changesOnly } from "@/lib/drive/text";
 import { stopRun } from "../actions";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -36,7 +37,7 @@ function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
         {sources.map((s) => (
           <blockquote key={s.id}>
             <div className="small"><strong>{s.author}</strong> <span className="muted">{s.context} · {when(s.postedAt)}</span></div>
-            <div className="msg">{s.text}</div>
+            <div className="msg">{changesOnly(s.text)}</div>
             {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : "Open in Discord"}</a>}
           </blockquote>
         ))}
@@ -60,7 +61,9 @@ function Step({ step }: { step: TestStep }) {
               <pre>{JSON.stringify(c.args, null, 1)}</pre>
             </div>
           ))}
-          {step.text && <p className="small">{step.text}</p>}
+          {step.text?.startsWith("Club brief") ? (
+            <details><summary className="muted small">{step.text.split(":\n")[0]}</summary><pre>{step.text.slice(step.text.indexOf("\n") + 1)}</pre></details>
+          ) : step.text && <p className="small">{step.text}</p>}
           {step.error && <p className="error small">{step.error}</p>}
           {step.usage && <div className="muted small">{step.usage.input.toLocaleString()} in ({(step.usage.cachedInput ?? 0).toLocaleString()} cached) · {step.usage.output.toLocaleString()} out · {formatCost(step.usage.cost)}</div>}
         </>
