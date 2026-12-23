@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin";
+import { missingRunSettings } from "@/lib/agent/llm";
 import { RUN_SOURCES, createTestRun, executeTestRun, stopTestRun } from "@/lib/agent/test-run";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,6 +17,8 @@ export async function startTestRun(form: FormData) {
   }
   const days = (Date.parse(toDate) - Date.parse(fromDate)) / 86_400_000;
   if (days >= 31) redirect("/test?error=range");
+
+  if (missingRunSettings().length) redirect("/test?error=setup");
 
   const run = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id });
   if (!run) redirect("/test?error=running");

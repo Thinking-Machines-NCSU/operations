@@ -20,6 +20,12 @@ export function llmConfig() {
   return { provider: name, baseUrl: p.baseUrl, apiKey, model: process.env.LLM_MODEL || p.defaultModel };
 }
 
+/** Settings a run needs that this server doesn't have, by name. */
+export function missingRunSettings(): string[] {
+  const p = PROVIDERS[(process.env.LLM_PROVIDER || "deepseek") as ProviderName];
+  return [p ? p.keyVar : "LLM_PROVIDER", "DISCORD_BOT_TOKEN"].filter((name) => (name === "LLM_PROVIDER" ? !p : !process.env[name]));
+}
+
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string; reasoning_details?: unknown[] }

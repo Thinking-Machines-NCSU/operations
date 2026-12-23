@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import Link from "next/link";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
+import { missingRunSettings } from "@/lib/agent/llm";
 import { RUN_SOURCES } from "@/lib/agent/test-run";
 import { formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
@@ -20,6 +21,7 @@ const ERRORS: Record<string, string> = {
 export default async function TestPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   await requireAdmin();
   const { error } = await searchParams;
+  const missing = missingRunSettings();
   const runs = await getDb().select().from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
   const today = new Date().toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
@@ -33,7 +35,10 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
       <p className="muted">
         Replay a stretch of Discord and Drive through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results go to a sandbox, never the real task list.
       </p>
-      {error && <p className="error" role="alert">{ERRORS[error] ?? "Something was off. Try again."}</p>}
+      {missing.length > 0 && (
+        <p className="error" role="alert">Runs can&apos;t start here yet. This server is missing: {missing.join(", ")}.</p>
+      )}
+      {error && error !== "setup" && <p className="error" role="alert">{ERRORS[error] ?? "Something was off. Try again."}</p>}
 
       <form action={startTestRun} className="card run-form">
         <fieldset>
