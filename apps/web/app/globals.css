@@ -22,6 +22,7 @@ main.wide { max-width: 1200px; }
 .run-form legend { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .run-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .run-form fieldset label { flex-direction: row; align-items: center; font-size: 15px; }
+.run-form label.check { flex-direction: row; align-items: center; }
 input[type=date] { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .runs { list-style: none; padding: 0; }
 .runs li { padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -48,3 +49,8 @@ input[type=date] { font: inherit; color: inherit; background: var(--surface); bo
 .step { margin: 8px 0 8px 12px; }
 .step pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0; max-height: 320px; overflow: auto; }
 .call { margin: 4px 0; }
+/* Memory */
+.item-action { float: right; margin-left: 8px; }
+.item-action button { padding: 2px 8px; font-size: 12px; }
+@media (hover: hover) { .item-action { opacity: 0; } .item:hover .item-action, .item:focus-within .item-action { opacity: 1; } }
+.card > .notes { white-space: pre-wrap; margin-top: 8px; }

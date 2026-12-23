@@ -27,6 +27,7 @@ export default async function Home() {
         {roles && <span className="muted"> · {roles}</span>}
       </p>
       <p className="muted">The task board is coming next.</p>
+      <p><Link href="/memory">What the agent knows</Link> <span className="muted small">· memory, tasks and calendar</span></p>
       {officer.isAdmin && <p><Link href="/test">Test runs</Link> <span className="muted small">· replay Discord and Drive through the agent</span></p>}
       {officer.isAdmin && <p><Link href="/drive">Drive sync</Link> <span className="muted small">· what the app has read from the club folder</span></p>}
     </main>

@@ -1,50 +1,17 @@
-import { captures, testItems, testRuns, type Capture, type TestItem, type TestStep } from "@operations/core";
-import { asc, eq, inArray } from "drizzle-orm";
+import { clubItems, testRuns, type ClubItem, type TestStep } from "@operations/core";
+import { asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { ClubItemRow } from "@/components/club-item";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
+import { ownedBy } from "@/lib/agent/lookup";
 import { RUN_SOURCES } from "@/lib/agent/test-run";
 import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
-import { changesOnly } from "@/lib/drive/text";
+import { itemSources } from "@/lib/items";
 import { stopRun } from "../actions";
-
-const ROLE_LABELS: Record<string, string> = {
-  president: "President", researcher: "Research", treasurer: "Treasurer",
-  content_creator: "Content", marketing: "Marketing", events: "Events",
-};
-const when = (d: Date | null) =>
-  d ? d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-
-/** The item plus a hover card showing the messages and doc sections it came from. */
-function Item({ item, sources }: { item: TestItem; sources: Capture[] }) {
-  const meta = [
-    item.kind === "task" && item.date && `due ${item.date}`,
-    item.kind === "event" && item.date && `${item.date}${item.startTime ? ` ${item.startTime}${item.endTime ? `–${item.endTime}` : ""}` : ""}`,
-    item.location,
-    item.role && ROLE_LABELS[item.role],
-    item.assignee,
-  ].filter(Boolean);
-  return (
-    <li className={`item${item.deletedAt ? " deleted" : ""}${item.done ? " done" : ""}`} tabIndex={0}>
-      <span className="ref">{item.ref}</span> {item.title}
-      {meta.length > 0 && <span className="muted small"> · {meta.join(" · ")}</span>}
-      {item.notes && <div className="small muted notes">{item.notes}</div>}
-      <div className="source-card" role="tooltip">
-        <div className="small muted">From {sources.length} source{sources.length === 1 ? "" : "s"}</div>
-        {sources.map((s) => (
-          <blockquote key={s.id}>
-            <div className="small"><strong>{s.author}</strong> <span className="muted">{s.context} · {when(s.postedAt)}</span></div>
-            <div className="msg">{changesOnly(s.text)}</div>
-            {s.url && <a className="small" href={s.url} target="_blank" rel="noreferrer">{s.source === "google_drive" ? "Open in Drive" : "Open in Discord"}</a>}
-          </blockquote>
-        ))}
-      </div>
-    </li>
-  );
-}
 
 function Step({ step }: { step: TestStep }) {
   const isInput = step.text?.startsWith("Input (");
@@ -79,18 +46,15 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
   const db = getDb();
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, id));
   if (!run) notFound();
-  const items = await db.select().from(testItems).where(eq(testItems.runId, id)).orderBy(asc(testItems.date), asc(testItems.createdAt));
-  const sourceIds = [...new Set(items.flatMap((i) => i.sourceIds))];
-  const sourceRows = sourceIds.length ? await db.select().from(captures).where(inArray(captures.id, sourceIds)) : [];
-  const byId = new Map(sourceRows.map((c) => [c.id, c]));
-  const srcs = (i: TestItem) => i.sourceIds.map((s) => byId.get(s)).filter((c): c is Capture => Boolean(c)).sort((a, b) => (a.postedAt?.getTime() ?? 0) - (b.postedAt?.getTime() ?? 0));
+  const items = await db.select().from(clubItems).where(ownedBy(run.live ? null : id)).orderBy(asc(clubItems.date), asc(clubItems.createdAt));
+  const srcs = await itemSources(items);
 
   const live = items.filter((i) => !i.deletedAt);
-  const sections: [string, TestItem[]][] = [
+  const sections: [string, ClubItem[]][] = [
     ["Tasks", live.filter((i) => i.kind === "task")],
     ["Calendar", live.filter((i) => i.kind === "event")],
     ["Memory", live.filter((i) => i.kind === "memory")],
-    ["Deleted by the agent", items.filter((i) => i.deletedAt)],
+    ["Deleted", items.filter((i) => i.deletedAt)],
   ];
   const batches = [...new Set(run.steps.map((s) => s.batch))];
   const costs = new Map(batches.map((b) => [b, batchCost(run.steps.filter((s) => s.batch === b))]));
@@ -106,7 +70,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <Link href="/test">All runs</Link>
       </header>
       <p className="muted small">
-        <span className={`status ${run.status}`}>{run.status}</span> · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
+        <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link></>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
         {totalMessages !== null && ` · ${totalMessages} messages`}
         {run.usage && ` · ${run.usage.input.toLocaleString()} in (${run.usage.cachedInput.toLocaleString()} cached) / ${run.usage.output.toLocaleString()} out tokens`}
       </p>
@@ -126,10 +90,10 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
 
       <div className="cols">
         <section>
-          {sections.map(([title, list]) => (list.length > 0 || title !== "Deleted by the agent") && (
+          {sections.map(([title, list]) => (list.length > 0 || title !== "Deleted") && (
             <div key={title} className="group">
               <h2>{title} <span className="muted small">{list.length}</span></h2>
-              {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <Item key={i.id} item={i} sources={srcs(i)} />)}</ul>}
+              {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <ClubItemRow key={i.id} item={i} sources={srcs(i)} />)}</ul>}
             </div>
           ))}
         </section>

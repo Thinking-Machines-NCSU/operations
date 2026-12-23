@@ -1,10 +1,10 @@
 import "server-only";
-import { CLUB_ROLES, testItems, type ClubRole, type TestItem } from "@operations/core";
-import { and, eq, sql } from "drizzle-orm";
+import { captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole } from "@operations/core";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { citeSection, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
-import { excerpt, lookup, type Capture, type Hit } from "./lookup";
+import { excerpt, lookup, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
@@ -60,11 +60,11 @@ export const TOOL_DEFS: ToolDef[] = [
     notes: { type: "string" },
     sources,
   }, ["ref", "sources"]),
-  fn("remember", "Save a durable fact about the club that isn't a task or event (a decision, a contact, how something works).", {
-    fact: { type: "string" },
+  fn("remember", "Save one lasting fact about the club that isn't a task or event (a decision, a contact, how something works).", {
+    fact: { type: "string", description: "One fact that makes sense on its own months from now: full names, and the date if it could change." },
     sources,
   }, ["fact", "sources"]),
-  fn("update_memory", "Correct or extend a remembered fact.", {
+  fn("update_memory", "Change a remembered fact when something new replaces or adds to it. Give the whole fact as it is now.", {
     ref: { type: "string", description: "Memory ref, e.g. f4." },
     fact: { type: "string" },
     sources,
@@ -86,11 +86,12 @@ export const LOOKUP_TOOL_DEFS: ToolDef[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------
-// Execution against the sandbox (test_items). Validates everything the model sends.
+// Execution against club_items. Validates everything the model sends.
 // ---------------------------------------------------------------------------------------------
 
 export type ToolContext = {
-  runId: string;
+  /** Whose items these are: a test run's, or the club's own when null. */
+  runId: string | null;
   batch: string;
   channelIds: string[];
   /** Every message up to now, oldest first. The agent may cite any of them. */
@@ -109,11 +110,17 @@ export type MessageRef = { ref: string; capture: Capture };
 /** Gives each doc section a short ref (d1, d2...) that stays the same for the whole run. */
 export class DocRefs {
   private refs = new Map<string, DocHit>();
+  private last = 0;
   add(hit: DocHit) {
     for (const [ref, h] of this.refs) if (h.section.id === hit.section.id) return ref;
-    const ref = `d${this.refs.size + 1}`;
+    const ref = `d${++this.last}`;
     this.refs.set(ref, hit);
     return ref;
+  }
+  /** Brings back a ref from a saved brief. Without a hit (the section was edited since), the number just isn't reused. */
+  restore(ref: string, hit?: DocHit) {
+    if (hit) this.refs.set(ref, hit);
+    this.last = Math.max(this.last, Number(ref.slice(1)));
   }
   get(ref: string) {
     return this.refs.get(ref);
@@ -162,24 +169,24 @@ async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   return Promise.all(found.map((s) => (typeof s === "string" ? s : citeSection(s))));
 }
 
-async function findItem(ctx: ToolContext, ref: string | undefined, kind?: TestItem["kind"]) {
+async function findItem(ctx: ToolContext, ref: string | undefined, kind?: ClubItem["kind"]) {
   if (!ref) throw new ToolError("ref is required");
   const [item] = await getDb()
     .select()
-    .from(testItems)
-    .where(and(eq(testItems.runId, ctx.runId), eq(testItems.ref, ref)))
+    .from(clubItems)
+    .where(and(ownedBy(ctx.runId), eq(clubItems.ref, ref)))
     .limit(1);
   if (!item || item.deletedAt) throw new ToolError(`no item ${ref}`);
   if (kind && item.kind !== kind) throw new ToolError(`${ref} is a ${item.kind}, not a ${kind}`);
   return item;
 }
 
-async function nextRef(ctx: ToolContext, kind: TestItem["kind"]) {
+async function nextRef(ctx: ToolContext, kind: ClubItem["kind"]) {
   const prefix = kind === "task" ? "t" : kind === "event" ? "e" : "f";
   const [row] = await getDb()
     .select({ n: sql<number>`count(*)::int` })
-    .from(testItems)
-    .where(and(eq(testItems.runId, ctx.runId), eq(testItems.kind, kind)));
+    .from(clubItems)
+    .where(and(ownedBy(ctx.runId), eq(clubItems.kind, kind)));
   return `${prefix}${(row?.n ?? 0) + 1}`;
 }
 
@@ -225,8 +232,11 @@ async function readRef(ref: string, ctx: ToolContext) {
     const at = channel.indexOf(ctx.timeline[i]!);
     return channel.slice(Math.max(0, at - 5), at + 6).map((m) => (m.ref === ref ? said(m) : said(m, changesOnly(m.capture.text)))).join("\n");
   }
+  if (/^d\d+$/.test(ref)) throw new ToolError(`${ref} has been edited since the brief was written; search for it instead`);
   const item = await findItem(ctx, ref);
-  const from = ctx.timeline.filter((m) => item.sourceIds.includes(m.capture.id));
+  // Sources can be older than the timeline, so read them from the database.
+  const rows = item.sourceIds.length ? await getDb().select().from(captures).where(inArray(captures.id, item.sourceIds)).orderBy(asc(captures.postedAt)) : [];
+  const from = rows.map((c): MessageRef => ctx.timeline.find((m) => m.capture.id === c.id) ?? { ref: "-", capture: c });
   return [
     `${item.ref} [${item.kind}${item.done ? ", done" : ""}] ${item.title}`,
     item.assignee && `Assignee: ${item.assignee}`, item.date && `Date: ${item.date}`, item.notes && `Notes: ${item.notes}`,
@@ -247,7 +257,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       return readRef(str(a, "ref", true)!, ctx);
     case "create_task": {
       const ref = await nextRef(ctx, "task");
-      await db.insert(testItems).values({
+      await db.insert(clubItems).values({
         runId: ctx.runId, kind: "task", ref, title: str(a, "title", true)!, notes: str(a, "notes"), role: roleArg(a),
         assignee: str(a, "assignee"), date: dateArg(a, "due_date"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
@@ -256,15 +266,15 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     case "update_task": {
       const item = await findItem(ctx, str(a, "ref", true), "task");
       const done = a.done === undefined ? undefined : Boolean(a.done);
-      await db.update(testItems).set(defined({
+      await db.update(clubItems).set(defined({
         title: str(a, "title"), notes: str(a, "notes"), role: roleArg(a), assignee: str(a, "assignee"),
         date: dateArg(a, "due_date"), done, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      })).where(eq(testItems.id, item.id));
+      })).where(eq(clubItems.id, item.id));
       return `Updated task ${item.ref}`;
     }
     case "create_event": {
       const ref = await nextRef(ctx, "event");
-      await db.insert(testItems).values({
+      await db.insert(clubItems).values({
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
         notes: str(a, "notes"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
@@ -273,33 +283,33 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     }
     case "update_event": {
       const item = await findItem(ctx, str(a, "ref", true), "event");
-      await db.update(testItems).set(defined({
+      await db.update(clubItems).set(defined({
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
         location: str(a, "location"), notes: str(a, "notes"), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      })).where(eq(testItems.id, item.id));
+      })).where(eq(clubItems.id, item.id));
       return `Updated event ${item.ref}`;
     }
     case "remember": {
       const ref = await nextRef(ctx, "memory");
-      await db.insert(testItems).values({
+      await db.insert(clubItems).values({
         runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
       return `Remembered ${ref}`;
     }
     case "update_memory": {
       const item = await findItem(ctx, str(a, "ref", true), "memory");
-      await db.update(testItems).set({
+      await db.update(clubItems).set({
         title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      }).where(eq(testItems.id, item.id));
+      }).where(eq(clubItems.id, item.id));
       return `Updated memory ${item.ref}`;
     }
     case "delete_item": {
       const item = await findItem(ctx, str(a, "ref", true));
       const reason = str(a, "reason", true)!;
-      await db.update(testItems).set({
+      await db.update(clubItems).set({
         deletedAt: now, notes: [item.notes, `Deleted by agent: ${reason}`].filter(Boolean).join("\n"),
         sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      }).where(eq(testItems.id, item.id));
+      }).where(eq(clubItems.id, item.id));
       return `Deleted ${item.ref}`;
     }
     default:

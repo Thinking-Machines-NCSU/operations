@@ -33,7 +33,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         <Link href="/">Home</Link>
       </header>
       <p className="muted">
-        Replay a stretch of Discord and Drive through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results go to a sandbox, never the real task list.
+        Replay a stretch of Discord and Drive through the agent in the order it happened. Messages posted within 15 minutes are handled together. Results stay in a sandbox unless you save them to the club&apos;s memory.
       </p>
       {missing.length > 0 && (
         <p className="error" role="alert">Runs can&apos;t start here yet. This server is missing: {missing.join(", ")}.</p>
@@ -49,6 +49,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         </fieldset>
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
+        <label className="check"><input type="checkbox" name="live" /> Save to the club&apos;s memory</label>
         <SubmitButton className="primary" pendingText="Starting…">Run</SubmitButton>
       </form>
 
@@ -61,6 +62,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
               {r.fromDate} → {r.toDate}
             </Link>{" "}
             <span className={`status ${r.status}`}>{r.status}</span>{" "}
+            {r.live && <span className="small">saved · </span>}
             <span className="muted small">
               {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
               {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens · ${formatCost(r.usage.cost)}` : ""}

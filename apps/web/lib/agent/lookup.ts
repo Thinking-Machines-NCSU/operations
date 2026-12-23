@@ -1,5 +1,5 @@
 import "server-only";
-import { captures, driveFiles, driveSections, testItems, type Capture, type TestItem } from "@operations/core";
+import { captures, clubBriefs, clubItems, driveFiles, driveSections, type Capture, type ClubItem } from "@operations/core";
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import type { DocHit } from "../drive/search";
@@ -11,18 +11,21 @@ import { changesOnly } from "../drive/text";
 export type Hit = { words: string[]; score: number; rarest: number } & (
   | { kind: "doc"; doc: DocHit }
   | { kind: "message"; captureId: string }
-  | { kind: "item"; item: TestItem }
+  | { kind: "item"; item: ClubItem }
 );
+
+/** The items or briefs of one test run, or the club's own when there's no run. */
+export const ownedBy = (runId: string | null, table: typeof clubItems | typeof clubBriefs = clubItems) => (runId ? eq(table.runId, runId) : isNull(table.runId));
 
 /** Form responses hold members' names and answers. The agent never needs them. */
 const searchableFile = and(isNull(driveFiles.removedAt), sql`${driveFiles.name} not ilike '%(responses)%'`);
 export const visibleFiles = (at: Date) => and(searchableFile, lte(driveFiles.createdTime, at));
 
 /**
- * The best matches for some text across docs, messages and this run's items, as of `at`. Rare words count the most,
+ * The best matches for some text across docs, messages and items, as of `at`. Rare words count the most,
  * so "Lars" or "midtraining" outweighs "slides"; a word in a title counts double.
  */
-export async function lookup(text: string, scope: { runId: string; channelIds: string[]; since: Date; at: Date }, limit: number): Promise<Hit[]> {
+export async function lookup(text: string, scope: { runId: string | null; channelIds: string[]; since: Date; at: Date }, limit: number): Promise<Hit[]> {
   const db = getDb();
   const channels = sql.join(scope.channelIds.map((c) => sql`${c}`), sql`, `);
   const at = sql`${scope.at.toISOString()}::timestamptz`;
@@ -37,10 +40,10 @@ export async function lookup(text: string, scope: { runId: string; channelIds: s
       from ${captures}
       where ${captures.channelId} in (${channels}) and ${captures.postedAt} < ${at} and ${captures.postedAt} >= ${scope.since.toISOString()}::timestamptz
       union all
-      select 'item', ${testItems.id}, ${testItems.id}::text, length(${testItems.title}), to_tsvector('english', ${testItems.title}),
-        to_tsvector('english', coalesce(${testItems.notes}, '') || ' ' || coalesce(${testItems.assignee}, ''))
-      from ${testItems}
-      where ${testItems.runId} = ${scope.runId} and ${testItems.deletedAt} is null
+      select 'item', ${clubItems.id}, ${clubItems.id}::text, length(${clubItems.title}), to_tsvector('english', ${clubItems.title}),
+        to_tsvector('english', coalesce(${clubItems.notes}, '') || ' ' || coalesce(${clubItems.assignee}, ''))
+      from ${clubItems}
+      where ${ownedBy(scope.runId)} and ${clubItems.deletedAt} is null
     ),
     words as (select lexeme, quote_literal(lexeme)::tsquery as q from unnest(to_tsvector('english', ${text})) where length(lexeme) > 2),
     matches as (
@@ -66,7 +69,7 @@ export async function lookup(text: string, scope: { runId: string; channelIds: s
         .innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
         .where(inArray(driveSections.id, ids("doc")))
     : [];
-  const items = ids("item").length ? await db.select().from(testItems).where(inArray(testItems.id, ids("item"))) : [];
+  const items = ids("item").length ? await db.select().from(clubItems).where(inArray(clubItems.id, ids("item"))) : [];
   return rows.flatMap((r): Hit[] => {
     const base = { words: r.words, score: r.score, rarest: r.rarest };
     if (r.kind === "message") return [{ ...base, kind: "message", captureId: r.id }];

@@ -20,7 +20,7 @@ export async function startTestRun(form: FormData) {
 
   if (missingRunSettings().length) redirect("/test?error=setup");
 
-  const run = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id });
+  const run = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live: form.get("live") === "on" });
   if (!run) redirect("/test?error=running");
   // Runs after the redirect is sent; the run page refreshes itself while it's going.
   after(() => executeTestRun(run.id));

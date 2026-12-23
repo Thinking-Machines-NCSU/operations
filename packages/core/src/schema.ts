@@ -9,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -172,6 +173,7 @@ export const captures = pgTable(
     /** When the message was posted (not when it was saved). */
     postedAt: timestamp("posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When the agent handled it for real (not in a test run). */
     processedAt: timestamp("processed_at", { withTimezone: true }),
   },
   (t) => [
@@ -215,7 +217,8 @@ export const agentActions = pgTable(
 ).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
-// Test runs (/ops/test): replay saved messages through the agent into a sandbox. Never touches tasks.
+// The agent: what it knows (items and daily briefs) and the runs that produced it. A row with a run belongs to that
+// run's sandbox; a row without one is the club's own.
 // ---------------------------------------------------------------------------------------------
 
 export const TEST_RUN_STATUSES = ["running", "done", "failed"] as const;
@@ -238,6 +241,8 @@ export type TestStep = {
 export const testRuns = pgTable("test_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
   status: testRunStatus("status").notNull().default("running"),
+  /** Writes to the club's own items instead of a sandbox. */
+  live: boolean("live").notNull().default(false),
   model: text("model").notNull(),
   channelIds: text("channel_ids").array().notNull(),
   fromDate: text("from_date").notNull(),
@@ -252,14 +257,13 @@ export const testRuns = pgTable("test_runs", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 }).enableRLS();
 
-/** What the agent built during a test run: tasks, events, and remembered facts, each tied to its sources. */
-export const testItems = pgTable(
-  "test_items",
+/** Tasks, events, and remembered facts, each tied to its sources. */
+export const clubItems = pgTable(
+  "club_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    runId: uuid("run_id")
-      .notNull()
-      .references(() => testRuns.id, { onDelete: "cascade" }),
+    /** The test run it belongs to; null for the club's own. */
+    runId: uuid("run_id").references(() => testRuns.id, { onDelete: "cascade" }),
     kind: testItemKind("kind").notNull(),
     /** Short id the agent uses to refer to it (t1, e2, f3). */
     ref: text("ref").notNull(),
@@ -278,9 +282,28 @@ export const testItems = pgTable(
     /** Day batch that created it. */
     createdInBatch: text("created_in_batch"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** Officer who deleted it; null if the agent did. The agent is told not to add these again. */
+    deletedById: uuid("deleted_by_id").references(() => officers.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [uniqueIndex("test_items_run_ref_uq").on(t.runId, t.ref)],
+  (t) => [unique("club_items_run_ref_uq").on(t.runId, t.ref).nullsNotDistinct()],
+).enableRLS();
+
+/** The agent's daily summary of what the club is working on. */
+export const clubBriefs = pgTable(
+  "club_briefs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The test run it belongs to; null for the club's own. */
+    runId: uuid("run_id").references(() => testRuns.id, { onDelete: "cascade" }),
+    /** YYYY-MM-DD, Eastern time. */
+    day: text("day").notNull(),
+    text: text("text").notNull(),
+    /** What the refs in the text point to: m12 → capture id, d3 → doc section id. */
+    refs: jsonb("refs").$type<Record<string, string>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("club_briefs_run_day_uq").on(t.runId, t.day).nullsNotDistinct()],
 ).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
@@ -374,4 +397,4 @@ export type DriveFile = typeof driveFiles.$inferSelect;
 export type DriveSection = typeof driveSections.$inferSelect;
 export type DriveEvent = typeof driveEvents.$inferSelect;
 export type TestRun = typeof testRuns.$inferSelect;
-export type TestItem = typeof testItems.$inferSelect;
+export type ClubItem = typeof clubItems.$inferSelect;

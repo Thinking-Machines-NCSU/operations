@@ -36,6 +36,20 @@
       "when": 1797975882976,
       "tag": "0004_drive",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798045698399,
+      "tag": "0005_club_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798045698836,
+      "tag": "0006_club_memory",
+      "breakpoints": true
     }
   ]
 }
