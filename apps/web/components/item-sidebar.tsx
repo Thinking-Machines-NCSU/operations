@@ -1,8 +1,9 @@
 import type { Capture, ClubItem } from "@operations/core";
 import Link from "next/link";
 import { changesOnly } from "@/lib/drive/text";
+import type { SourceContext } from "@/lib/sources";
 import { clubToday, dueLabel, longDay, postedAt, timeRange } from "./dates";
-import { DeleteButton } from "./delete-button";
+import { ItemActions } from "./item-actions";
 import { ROLE_LABELS } from "./roles";
 import { Sidebar } from "./sidebar";
 
@@ -12,30 +13,53 @@ const APP: Record<Capture["source"], string | null> = {
 /** Long emails and docs start folded. */
 const FOLD_AT = 900;
 
-function Source({ source }: { source: Capture }) {
-  const text = changesOnly(source.text).trim();
-  const app = APP[source.source];
-  const cut = text.length > FOLD_AT ? text.lastIndexOf(" ", FOLD_AT) : -1;
-  const at = cut > 0 ? cut : FOLD_AT;
+const textOf = (capture: Capture) => changesOnly(capture.text).trim();
+
+/** Other people's words: always plain text. */
+function LongText({ text }: { text: string }) {
+  if (text.length <= FOLD_AT) return <div className="source-text">{text}</div>;
+  const space = text.lastIndexOf(" ", FOLD_AT);
+  const at = space > 0 ? space : FOLD_AT;
+  return (
+    <>
+      <div className="source-text">{text.slice(0, at)}</div>
+      <details><summary>Show the rest</summary><div className="source-text">{text.slice(at).trimStart()}</div></details>
+    </>
+  );
+}
+
+const Head = ({ capture }: { capture: Capture }) => (
+  <div className="source-head"><strong>{capture.author ?? capture.context ?? "Unknown"}</strong><span className="muted">{postedAt(capture.postedAt)}</span></div>
+);
+
+const Nearby = ({ title, messages }: { title: string; messages: Capture[] }) => messages.length > 0 && (
+  <details>
+    <summary>{title}</summary>
+    {messages.map((m) => <div key={m.id} className="nearby"><Head capture={m} /><LongText text={textOf(m)} /></div>)}
+  </details>
+);
+
+function Source({ context: { capture, before, after, docNow } }: { context: SourceContext }) {
+  const app = APP[capture.source];
+  const text = textOf(capture);
   return (
     <li className="source">
-      <div className="source-head"><strong>{source.author ?? source.context ?? "Unknown"}</strong><span className="muted">{postedAt(source.postedAt)}</span></div>
-      {source.author && source.context && <div className="muted small">{source.context}</div>}
-      {text.length > FOLD_AT ? (
-        <>
-          <div className="source-text">{text.slice(0, at)}</div>
-          <details><summary>Show the rest</summary><div className="source-text">{text.slice(at).trimStart()}</div></details>
-        </>
-      ) : <div className="source-text">{text}</div>}
-      {source.url && <a href={source.url} target="_blank" rel="noreferrer">{app ? `Open in ${app}` : "Open the original"}</a>}
+      <Nearby title="Show what came before" messages={before} />
+      <Head capture={capture} />
+      {capture.author && capture.context && <div className="muted small">{capture.context}</div>}
+      <LongText text={text} />
+      <Nearby title="Show what came after" messages={after} />
+      {docNow && docNow.text.trim() !== text && <details><summary>How this part reads now</summary><LongText text={docNow.text.trim()} /></details>}
+      {capture.url && <a href={capture.url} target="_blank" rel="noreferrer">{app ? `Open in ${app}` : "Open the original"}</a>}
     </li>
   );
 }
 
-/** One task or event, with everything it came from. */
-export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sources: Capture[]; closeHref: string }) {
+/** One task or event, why the agent made it, and everything it came from. */
+export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sources: SourceContext[]; closeHref: string }) {
   const isEvent = item.kind === "event";
   const facts = [
+    item.done && "Done",
     item.date && (isEvent ? longDay(item.date) : `Due ${dueLabel(item.date, clubToday()).replace(/^(Today|Tomorrow|Late)/, (w) => w.toLowerCase())}`),
     item.startTime && timeRange(item.startTime, item.endTime),
     item.location,
@@ -48,18 +72,19 @@ export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sour
           <h2>{item.title}</h2>
           <div className="facts">
             {item.role && <span className={`role role-${item.role}`}>{ROLE_LABELS[item.role]}</span>}
-            {facts.map((f) => <span key={f} className="muted">{f}</span>)}
+            {facts.map((f) => <span key={String(f)} className="muted">{f}</span>)}
           </div>
         </div>
         {item.notes && <p className="item-notes">{item.notes}</p>}
+        {item.why && <section><h3>Why it&apos;s here</h3><p className="item-notes">{item.why}</p></section>}
         <section>
           <h3>{sources.length > 1 ? `Where this came from (${sources.length})` : "Where this came from"}</h3>
-          {sources.length ? <ul className="sources">{sources.map((s) => <Source key={s.id} source={s} />)}</ul> : <p className="muted">No source was saved for this.</p>}
+          {sources.length ? <ul className="sources">{sources.map((s) => <Source key={s.capture.id} context={s} />)}</ul> : <p className="muted">No source was saved for this.</p>}
         </section>
       </div>
       <div className="sidebar-actions">
         {isEvent && item.date && <Link className="button" href={`/calendar?month=${item.date.slice(0, 7)}&event=${item.id}`}>Open in calendar</Link>}
-        <DeleteButton id={item.id} closeHref={closeHref} />
+        <ItemActions id={item.id} done={isEvent ? null : item.done} closeHref={closeHref} />
       </div>
     </Sidebar>
   );

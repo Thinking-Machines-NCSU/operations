@@ -1,0 +1,103 @@
+import type { ClubRole } from "@operations/core";
+import type { ActivityEntry } from "@/lib/activity";
+import { activityTime } from "./dates";
+
+export type TimelineLine = { id: string; text: string; detail: string | null; href: string | null };
+export type TimelineRow = {
+  /** The oldest entry in it, so a row keeps its identity while newer entries join. */
+  id: string;
+  /** When its newest entry happened, as an ISO time. */
+  at: string;
+  time: string;
+  who: string;
+  role: ClubRole | null;
+  byMe: boolean;
+  /** One line, or a summary with its lines folded under it. */
+  summary: string | null;
+  lines: TimelineLine[];
+};
+
+/** This many of the same thing in a row, close together, become one row. */
+const GROUP_FROM = 3;
+const GROUP_WITHIN_MS = 30 * 60_000;
+
+const quote = (s: string) => `“${s}”`;
+
+function replyText(action: ActivityEntry["action"], { subject, status }: NonNullable<ActivityEntry["reply"]>) {
+  const re = quote(subject);
+  if (action === "drafted_reply") return `drafted a reply to ${re}.`;
+  if (action === "discarded_reply") return `discarded the reply to ${re}.`;
+  if (action === "took_back_reply") return `took back the reply to ${re}.`;
+  // Approving isn't sending: the script can still fail, or not have run yet.
+  const [did, ing] = action === "put_in_gmail" ? ["put the reply to", "put in Gmail"] : ["sent the reply to", "sent"];
+  if (status === (action === "put_in_gmail" ? "drafted" : "sent")) return `${did} ${re}${action === "put_in_gmail" ? " in Gmail" : ""}.`;
+  if (status === "failed") return `tried to get the reply to ${re} ${ing}, but it failed.`;
+  if (status === "unknown") return `approved the reply to ${re}, but we can't tell if it was ${ing}.`;
+  return `approved the reply to ${re}. It hasn't been ${ing} yet.`;
+}
+
+function itemText({ action, detail, actor }: ActivityEntry, item: NonNullable<ActivityEntry["item"]>) {
+  const title = quote(item.title);
+  const where = actor.kind === "google" ? " in Google Calendar" : "";
+  switch (action) {
+    case "created": return item.kind === "memory" ? `noted ${title}.` : `added the ${item.kind} ${title}${where}.`;
+    case "done": return `marked ${title} done.`;
+    case "reopened": return `put ${title} back on the list.`;
+    case "deleted": return `deleted ${title}${where}.`;
+    case "restored": return `brought back ${title}${where}.`;
+    case "published": return detail?.startsWith("on ") ? `put ${title} ${detail}.` : `took ${title} off Google Calendar.`;
+    default: return `changed ${title}${where}.`;
+  }
+}
+
+function hrefOf({ item, reply }: ActivityEntry) {
+  if (item) return item.gone ? null : item.kind === "memory" ? "/memory" : `/?item=${item.id}`;
+  return reply && ["draft", "failed", "unknown"].includes(reply.status) ? "/replies" : null;
+}
+
+const VERBS: Partial<Record<ActivityEntry["action"], string>> = {
+  created: "added", changed: "changed", done: "finished", reopened: "reopened", deleted: "deleted", restored: "brought back", published: "updated the calendars for", drafted_reply: "drafted",
+};
+
+/** "added 4 tasks, 2 events and 1 note" */
+function summarize(entries: ActivityEntry[]) {
+  const counts = new Map<string, number>();
+  for (const e of entries) {
+    const kind = e.reply ? "reply" : e.item?.kind === "memory" ? "note" : (e.item?.kind ?? "item");
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const parts = [...counts].map(([kind, n]) => `${n} ${n === 1 ? kind : kind === "reply" ? "replies" : `${kind}s`}`);
+  return `${VERBS[entries[0]!.action] ?? "handled"} ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+}
+
+const actorKey = (e: ActivityEntry) => (e.actor.kind === "officer" ? `officer:${e.actor.id ?? e.actor.name}` : e.actor.kind);
+
+/** Entries, newest first, as rows to read. A replay can write hundreds at once, so runs of the same thing are folded. */
+export function timelineRows(entries: ActivityEntry[], officerId: string): TimelineRow[] {
+  const runs: ActivityEntry[][] = [];
+  for (const e of entries) {
+    const last = runs.at(-1);
+    const prev = last?.at(-1);
+    if (last && prev && actorKey(prev) === actorKey(e) && prev.action === e.action && prev.at.getTime() - e.at.getTime() < GROUP_WITHIN_MS) last.push(e);
+    else runs.push([e]);
+  }
+  return runs.flatMap((run) => (run.length >= GROUP_FROM ? [run] : run.map((e) => [e]))).map((group) => {
+    const newest = group[0]!;
+    const roles = new Set(group.map((e) => e.item?.role ?? null));
+    return {
+      id: group.at(-1)!.id,
+      at: newest.at.toISOString(),
+      time: activityTime(newest.at),
+      who: newest.actor.kind === "agent" ? "Agent" : newest.actor.kind === "google" ? "Someone" : newest.actor.name,
+      role: roles.size === 1 ? [...roles][0]! : null,
+      byMe: newest.actor.kind === "officer" && newest.actor.id === officerId,
+      summary: group.length > 1 ? summarize(group) : null,
+      lines: group.map((e) => ({
+        id: e.id,
+        text: e.item ? itemText(e, e.item) : e.reply ? replyText(e.action, e.reply) : "did something that's gone now.",
+        detail: e.action === "published" ? null : e.detail,
+        href: hrefOf(e),
+      })),
+    };
+  });
+}

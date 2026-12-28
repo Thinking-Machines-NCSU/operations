@@ -1,16 +1,20 @@
 import { clubItems, type ClubItem, type Officer } from "@operations/core";
-import { and, asc, between, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, between, eq, isNull, ne, or, sql } from "drizzle-orm";
 import Link from "next/link";
 import { addDays, clock, clubToday, dayLabel, dueLabel } from "@/components/dates";
 import { ItemSidebar } from "@/components/item-sidebar";
 import { ROLE_LABELS } from "@/components/roles";
 import { RowStatus } from "@/components/row-status";
+import { Timeline } from "@/components/timeline";
+import { timelineRows } from "@/components/timeline-rows";
+import { recentActivity } from "@/lib/activity";
 import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { itemSources } from "@/lib/items";
+import { captureWithContext, type SourceContext } from "@/lib/sources";
 
 /** Yesterday, today, and the next five days. */
 const DAYS_SHOWN = 7;
+const TIMELINE_ENTRIES = 100;
 
 const linkTo = (item: ClubItem, open: ClubItem | undefined) => ({
   href: item.id === open?.id ? "/" : `/?item=${item.id}`, scroll: false, id: `item-${item.id}`, "aria-current": item.id === open?.id ? ("true" as const) : undefined,
@@ -78,26 +82,43 @@ function Tasks({ tasks, officer, open, today }: { tasks: ClubItem[]; officer: Of
   );
 }
 
+/** An item opened from the timeline may be done, or outside the days shown. */
+async function findItem(id: string | undefined) {
+  if (!id || !/^[0-9a-f-]{36}$/.test(id)) return undefined;
+  const [item] = await getDb().select().from(clubItems)
+    .where(and(eq(clubItems.id, id), isNull(clubItems.runId), isNull(clubItems.deletedAt), ne(clubItems.kind, "memory")));
+  return item;
+}
+
+/** What it came from, oldest first, each with the conversation around it. */
+async function sourcesOf(item: ClubItem) {
+  const found = await Promise.all(item.sourceIds.map((id) => captureWithContext(id)));
+  return found.filter((s): s is SourceContext => s !== null).sort((a, b) => (a.capture.postedAt?.getTime() ?? 0) - (b.capture.postedAt?.getTime() ?? 0));
+}
+
 export default async function Home({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
   const officer = await requireOfficer();
   const { item: openId } = await searchParams;
   const today = clubToday();
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
-  const items = await getDb().select().from(clubItems)
+  const [items, activity] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
       and(eq(clubItems.kind, "task"), eq(clubItems.done, false)),
       and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), addDays(today, DAYS_SHOWN - 2))),
     )))
-    .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt));
-  const open = items.find((i) => i.id === openId);
-  const sourcesOf = await itemSources(open ? [open] : []);
+    .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt)), recentActivity({ limit: TIMELINE_ENTRIES })]);
+  const open = items.find((i) => i.id === openId) ?? (await findItem(openId));
+  const sources = open ? await sourcesOf(open) : [];
   return (
     <>
       <main className="home">
         <Week events={items.filter((i) => i.kind === "event")} open={open} today={today} />
-        <Tasks tasks={items.filter((i) => i.kind === "task")} officer={officer} open={open} today={today} />
+        <div className="home-columns">
+          <Tasks tasks={items.filter((i) => i.kind === "task")} officer={officer} open={open} today={today} />
+          <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
+        </div>
       </main>
-      {open && <ItemSidebar item={open} sources={sourcesOf(open)} closeHref="/" />}
+      {open && <ItemSidebar item={open} sources={sources} closeHref="/" />}
     </>
   );
 }

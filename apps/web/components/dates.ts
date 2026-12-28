@@ -27,6 +27,18 @@ export function dueLabel(day: string, today: string) {
   return n < 0 ? `Late, ${date}` : date;
 }
 
+/** "2:10 PM" → "2:10 pm", like the other times in the app. */
+const lower = (s: string) => s.replace(/\s?([AP])M/, (_, h: string) => ` ${h.toLowerCase()}m`);
+
 /** When something was posted, in Eastern time. */
 export const postedAt = (d: Date | null) =>
-  d ? d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  d ? lower(d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "";
+
+/** When something happened, for the timeline. */
+export function activityTime(at: Date) {
+  if (Date.now() - at.getTime() < 60_000) return "Just now";
+  const day = at.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const n = daysBetween(day, clubToday());
+  const time = lower(at.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }));
+  return `${n === 0 ? "Today" : n === 1 ? "Yesterday" : format(day, { month: "short", day: "numeric" })}, ${time}`;
+}
