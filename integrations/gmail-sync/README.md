@@ -39,13 +39,10 @@ It's safe to run again: mail the app already has isn't saved twice.
 ## What isn't copied
 
 - Spam, trash, promotions, social and drafts. Mail someone moves out of spam or promotions is copied then.
-- Sign-in codes, password resets, security alerts and sign-in links. The whole email is skipped, and the app checks
-  again. It goes by wording, so it can skip a harmless email or miss an unusual one. The script's log (**Executions**)
-  names the sender and time of each one it skips. Skipped mail is still in Gmail.
-- Number codes in emails about a room, booking or ticket. The email is kept and only the code is hidden.
-- Lines with a password, key or card number, and links that sign someone in. These are cut out of the email.
-  Links to join a Zoom, Meet, Teams or Webex call are kept, with their passcode.
 - Attachments (only their names), quoted history and signatures, and anything past 8,000 characters.
+
+Nothing is filtered by what it says. Sign-in codes, password resets and passwords sent to this inbox are copied too: they're
+saved in the app and sent to the AI model.
 
 ## Who counts as the club
 

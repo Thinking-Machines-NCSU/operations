@@ -140,7 +140,7 @@ export const taskActivity = pgTable(
 // Triage: captures in, suggested actions out
 // ---------------------------------------------------------------------------------------------
 
-export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive", "gmail"] as const;
+export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive", "gmail", "calendar"] as const;
 export const CAPTURE_STATUSES = ["pending", "processing", "done", "failed"] as const;
 export const ACTION_TYPES = ["create_task", "update_task", "add_note", "ignore"] as const;
 export const ACTION_STATUSES = ["proposed", "applied", "rejected", "undone", "skipped"] as const;
@@ -224,6 +224,10 @@ export const agentActions = pgTable(
 
 export const TEST_RUN_STATUSES = ["running", "done", "failed"] as const;
 export const testRunStatus = pgEnum("test_run_status", TEST_RUN_STATUSES);
+/** Officers' is private. Members' can be seen by anyone with its link. */
+export const CLUB_CALENDARS = ["officers", "members"] as const;
+export type ClubCalendar = (typeof CLUB_CALENDARS)[number];
+
 export const TEST_ITEM_KINDS = ["task", "event", "memory"] as const;
 export const testItemKind = pgEnum("test_item_kind", TEST_ITEM_KINDS);
 
@@ -277,6 +281,8 @@ export const clubItems = pgTable(
     startTime: text("start_time"),
     endTime: text("end_time"),
     location: text("location"),
+    /** Which Google calendar an event is published to; null for only in the app. */
+    calendar: text("calendar").$type<ClubCalendar>(),
     done: boolean("done").notNull().default(false),
     /** Capture ids of the messages this item came from (every create/update appends). */
     sourceIds: uuid("source_ids").array().notNull().default(sql`'{}'::uuid[]`),
@@ -372,6 +378,36 @@ export const driveEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("drive_events_at_idx").on(t.at)],
+).enableRLS();
+
+// ---------------------------------------------------------------------------------------------
+// Google Calendar: kept in step by the Apps Script in integrations/calendar-sync
+// ---------------------------------------------------------------------------------------------
+
+/** Times are Eastern, HH:MM; no start means all day. */
+export type CalendarContent = { title: string; date: string; start: string | null; end: string | null; location: string | null; notes: string | null };
+
+/** Which Google event belongs to which of the club's events. */
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    itemId: uuid("item_id")
+      .primaryKey()
+      .references(() => clubItems.id, { onDelete: "cascade" }),
+    calendarId: text("calendar_id").notNull(),
+    /** Events the app made use the item's id without dashes, so the same one can't be added twice. */
+    eventId: text("event_id").notNull(),
+    /** What Google had when we last looked. A difference shows which side changed. */
+    content: jsonb("content").$type<CalendarContent>().notNull(),
+    /** Not on the calendar anymore. */
+    gone: boolean("gone").notNull().default(false),
+    /** Someone deleted it there, so the agent shouldn't add it again. */
+    deletedInGoogle: boolean("deleted_in_google").notNull().default(false),
+    /** The last thing a person did to it in Google, for the agent's daily review. */
+    change: text("change"),
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("calendar_events_event_uq").on(t.calendarId, t.eventId)],
 ).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
@@ -473,5 +509,6 @@ export type DriveSection = typeof driveSections.$inferSelect;
 export type DriveEvent = typeof driveEvents.$inferSelect;
 export type Email = typeof emails.$inferSelect;
 export type ReplyDraft = typeof replyDrafts.$inferSelect;
+export type CalendarEvent = typeof calendarEvents.$inferSelect;
 export type TestRun = typeof testRuns.$inferSelect;
 export type ClubItem = typeof clubItems.$inferSelect;

@@ -67,3 +67,30 @@ input[type=date] { font: inherit; color: inherit; background: var(--surface); bo
 .recipients dd { margin: 0; overflow-wrap: anywhere; }
 textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 8px 0; }
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Calendar */
+#event { margin-bottom: 12px; }
+.publish .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.month-nav { display: flex; align-items: center; gap: 12px; margin: 16px 0 8px; flex-wrap: wrap; }
+.month-nav h2 { margin: 0; min-width: 9em; text-align: center; }
+.month-nav .legend { margin-left: auto; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin: 0 2px 0 8px; background: var(--muted); }
+.dot.members { background: var(--accent); }
+.dot.officers { background: #2b8a3e; }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.month .weekday { padding: 6px 8px; }
+.month .day { min-height: 92px; padding: 6px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.month .day:nth-child(7n + 1) { border-left: 0; }
+.month .day.other { background: var(--bg); }
+.month .day.today > :first-child { color: var(--accent); font-weight: 700; }
+.day-name { display: none; }
+.event { display: block; margin-top: 4px; padding: 2px 6px; border-left: 3px solid var(--muted); border-radius: 4px; background: var(--bg); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.event.members { border-color: var(--accent); }
+.event.officers { border-color: #2b8a3e; }
+.event:hover, .event.open { outline: 1px solid var(--accent); }
+@media (max-width: 640px) {
+  .month { display: block; }
+  .month .weekday, .month .day.empty, .month .day.other { display: none; }
+  .month .day { min-height: 0; border-left: 0; }
+  .day-name { display: inline; }
+}

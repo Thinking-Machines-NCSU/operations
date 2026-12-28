@@ -1,6 +1,6 @@
 import "server-only";
-import { captures, clubBriefs, clubItems, driveFiles, driveSections, officers, testRuns, type Capture, type ClubItem, type TestStep } from "@operations/core";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
+import { calendarEvents, captures, clubBriefs, clubItems, driveFiles, driveSections, officers, testRuns, type Capture, type ClubItem, type TestStep } from "@operations/core";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { CLUB_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { affectedItems } from "../drive/affected";
@@ -11,7 +11,7 @@ import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { briefMessages, trimBrief } from "./brief";
 import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
-import { lookup, ownedBy } from "./lookup";
+import { lookup, ownedBy, wellFormed } from "./lookup";
 import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
@@ -46,6 +46,23 @@ const MAX_STEPS_PER_BATCH = 8;
 /** A run stops once it has cost this much (USD). A normal week should cost far less. */
 const MAX_RUN_COST = 0.5;
 
+/** The daily review reads the whole day again, so it gets more room. */
+const REVIEW_LOOKUPS = 10;
+const REVIEW_STEPS = 12;
+
+/** What the daily review is asked. It says what to weigh, not which mistakes to look for. */
+const DAILY_REVIEW = `The day is over and there's nothing new to handle. This is your daily review: check your own work with fresh eyes.
+
+1. Fact-check. Compare the items with what today's messages, doc changes and calendar edits really say: who, what, when, where, and whether it's still true. Later messages win over earlier ones. Each item lists the refs it came from.
+2. Close what's finished. Go through every open task: did it get done, did its moment pass, or did something else replace it? Mark it done if it happened, delete it if it no longer matters, and keep it if it's late but someone still has to do it.
+3. Step back. Would an organizer who knows the club well find anything missing, out of date, duplicated or in conflict across the tasks, calendar and memory?
+
+Look things up when you're unsure. Fix what you're confident about and leave the rest. When a change follows from the date alone, sources may be empty. If it's all in order, change nothing.`;
+
+const OUT_OF_ROOM = "You ran out of room while thinking. Make the tool calls you had decided on now, without thinking further; only a tool call changes anything. If there were none, reply \"nothing\".";
+
+const OUTSIDE_REVIEW = `The day is over. These are the emails from outside the club that came in today, once more. You already handled them. Check that nothing in them was missed, and that the items made from them say what the emails say. You can only add items and notes here. If nothing was missed, change nothing.`;
+
 const SYSTEM_PROMPT = `You are the operations agent for Thinking Machines, the AI club at NC State. You keep the club organized so officers can focus on ideas and their normal work.
 
 You own the club's task list, calendar, and memory. Officers don't approve your work: what you create simply appears for everyone, so be accurate. Officers can delete anything you get wrong.
@@ -64,6 +81,7 @@ You follow the club's Discord and its Google Drive folder as things happen. Each
   A removed line that no item came from usually needs nothing.
 - Record a request when it's made, even if it's small or might be handled soon. Someone finishing it is a later update.
 - Read new messages as replies to the earlier ones. A short message ("looks good", "done", "I got it") often finishes, claims or changes an open item; update that item.
+- You run the club's two Google calendars, officers' and members'. The list shows which one each event is on. Keep them right yourself: put each event on the right one, and update it when its time, place or audience changes. Officers sometimes add or edit events there too, so check the list before creating one: the same meeting may be there under another name.
 - Create an event for anything happening on a specific date (meetings, speakers, tabling, deadlines, registration windows).
 - Remember facts that will still matter in a month and aren't tasks or events: decisions, contacts, how something works, what people prefer. Not tonight's logistics, not progress on a task, not things people only floated.
 - Memories last across semesters, so keep them clean: one fact each, and when something changes, update the old memory instead of adding another. Delete a memory that's no longer true.
@@ -123,6 +141,7 @@ function formatItem(i: ClubItem) {
     i.date && (i.kind === "task" ? `due ${i.date}` : `on ${i.date}`),
     i.startTime && `${i.startTime}${i.endTime ? `-${i.endTime}` : ""}`,
     i.location && `at ${i.location}`,
+    i.kind === "event" && (i.calendar === "members" ? "public, on the members' calendar" : i.calendar ? "on the officers' calendar" : "not on a Google calendar"),
     i.done && "DONE",
   ].filter(Boolean);
   return `${i.ref} [${i.kind}] ${i.title}${bits.length ? ` (${bits.join(", ")})` : ""}${i.notes ? ` | notes: ${i.notes.replace(/\n/g, " ")}` : ""}`;
@@ -140,7 +159,15 @@ async function formatNew(runId: string | null, refs: MessageRef[]) {
     .join("\n");
 }
 
-async function snapshot(runId: string | null, today: string) {
+/** What people changed in Google Calendar that day. A test run has no calendar of its own. */
+async function calendarEdits(runId: string | null, day: string) {
+  if (runId) return "";
+  const rows = await getDb().select({ item: clubItems, change: calendarEvents.change }).from(calendarEvents).innerJoin(clubItems, eq(clubItems.id, calendarEvents.itemId))
+    .where(and(gte(calendarEvents.changedAt, easternMidnight(day)), lt(calendarEvents.changedAt, easternMidnight(addDays(day, 1)))));
+  return rows.length ? `\nChanged by people in Google Calendar today (the items already match):\n${rows.map((r) => `- ${r.item.ref} ${r.item.title}: ${r.change}`).join("\n")}` : "";
+}
+
+async function snapshot(runId: string | null, today: string, refOf?: Map<string, string>) {
   const db = getDb();
   const items = await db
     .select()
@@ -164,11 +191,14 @@ async function snapshot(runId: string | null, today: string) {
   const rejected = await db
     .select()
     .from(clubItems)
-    .where(and(ownedBy(runId), isNotNull(clubItems.deletedById), gte(clubItems.deletedAt, easternMidnight(addDays(today, -REJECTED_DAYS)))))
+    .where(and(ownedBy(runId), or(isNotNull(clubItems.deletedById), inArray(clubItems.id, db.select({ id: calendarEvents.itemId }).from(calendarEvents).where(eq(calendarEvents.deletedInGoogle, true)))), gte(clubItems.deletedAt, easternMidnight(addDays(today, -REJECTED_DAYS)))))
     .orderBy(desc(clubItems.deletedAt))
     .limit(MAX_REJECTED);
   return [
-    shown.map(formatItem).join("\n") || "(none yet)",
+    shown.map((i) => {
+      const from = i.sourceIds.map((id) => refOf?.get(id)).filter(Boolean);
+      return formatItem(i) + (from.length ? ` | from ${from.join(", ")}` : "");
+    }).join("\n") || "(none yet)",
     memories.length > MAX_MEMORIES && `(${memories.length - MAX_MEMORIES} older memories not shown; search finds them)`,
     rejected.length && `\nDeleted by officers:\n${rejected.map((i) => `- [${i.kind}] ${i.title}`).join("\n")}`,
   ].filter(Boolean).join("\n");
@@ -252,7 +282,7 @@ async function isRunning(runId: string) {
 async function appendStep(runId: string, step: TestStep) {
   await getDb()
     .update(testRuns)
-    .set({ steps: sql`${testRuns.steps} || ${JSON.stringify([step])}::jsonb` })
+    .set({ steps: sql`${testRuns.steps} || ${JSON.stringify([step], (_, v) => (typeof v === "string" ? wellFormed(v) : v))}::jsonb` })
     .where(eq(testRuns.id, runId));
 }
 
@@ -388,8 +418,81 @@ export async function executeTestRun(runId: string) {
       return res;
     };
 
-    // 2. One agent wake-up per batch.
-    for (const { key: batch, at, refs: newRefs } of batches) {
+    /** Lets the agent answer and use its tools until it's done. False if the run was stopped. */
+    const respond = async (messages: ChatMessage[], ctx: ToolContext, maxSteps: number) => {
+      const { batch } = ctx;
+      let think = true;
+      for (let step = 0; step < maxSteps; step++) {
+        const res = await callModel(batch, messages, tools, { think });
+        if (!res) return false;
+        const calls = res.message.tool_calls ?? [];
+        const results: NonNullable<TestStep["toolCalls"]> = [];
+        messages.push({
+          role: "assistant",
+          content: res.message.content ?? (calls.length ? null : ""),
+          ...(calls.length ? { tool_calls: calls } : {}),
+          ...(res.message.reasoning_details
+            ? { reasoning_details: res.message.reasoning_details }
+            : res.message.reasoning_content
+              ? { reasoning_content: res.message.reasoning_content }
+              : {}),
+        });
+        try {
+          for (const call of calls) {
+            const { args, result } = await runTool(call.function.name, call.function.arguments, ctx);
+            results.push({ name: call.function.name, args, result });
+            messages.push({ role: "tool", tool_call_id: call.id, content: result });
+          }
+        } finally {
+          // The call is already paid for, so log it even if a tool crashed.
+          await appendStep(runId, {
+            batch,
+            text: res.message.content ?? undefined,
+            reasoning: res.message.reasoning_content,
+            toolCalls: results.length ? results : undefined,
+            usage: res.usage,
+            error: res.finishReason === "length" ? "Reply was cut off at the token limit" : undefined,
+          });
+        }
+        if (!calls.length) {
+          // It used up its reply on thinking. Its thoughts are in the conversation, so ask once for just the result.
+          if (res.finishReason !== "length" || !think) break;
+          think = false;
+          messages.push({ role: "user", content: OUT_OF_ROOM });
+        }
+        if (step === maxSteps - 1) await appendStep(runId, { batch, error: `Stopped after ${maxSteps} steps` });
+      }
+      return true;
+    };
+
+    /** The end of a day: outside email first, when the agent can only add, then everything else. */
+    const review = async (day: string) => {
+      const at = new Date(easternMidnight(addDays(day, 1)).getTime() - 60_000);
+      const today = seen.filter((r) => dayKey(r.capture.postedAt!) === day);
+      const outside = today.filter((r) => isOutside(emails, r.capture));
+      const refOf = new Map(seen.map((r) => [r.capture.id, r.ref]));
+      for (const limited of outside.length ? [true, false] : [false]) {
+        const batch = `${day}, daily review${limited ? " of outside email" : ""}`;
+        const shown = limited ? outside : today.filter((r) => !outside.includes(r));
+        const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...seen], since, docs, at, lookupsLeft: REVIEW_LOOKUPS, mail: { emails, limited }, review: true };
+        const user = [
+          await dateHeader(at, docs),
+          `\nOfficers:\n${team}`,
+          `\nCurrent items:\n${await snapshot(scope, day, refOf)}`,
+          `\nToday's messages (already handled):\n${(await formatNew(scope, shown)) || "(none)"}`,
+          limited ? "" : await calendarEdits(scope, day),
+          `\n${limited ? OUTSIDE_REVIEW : DAILY_REVIEW}`,
+        ].filter(Boolean).join("\n");
+        await appendStep(runId, { batch, text: `Input (daily review):\n${user}` });
+        const system = brief ? `${rules}\n\nClub brief (${briefDay}):\n${brief}` : rules;
+        if (!(await respond([{ role: "system", content: system }, { role: "user", content: user }], ctx, REVIEW_STEPS))) return false;
+      }
+      await db.update(testRuns).set({ usage: total }).where(eq(testRuns.id, runId));
+      return true;
+    };
+
+    // 2. One agent wake-up per batch, and a review once a day is over.
+    for (const [n, { key: batch, at, refs: newRefs }] of batches.entries()) {
       const day = dayKey(at);
       const header = await dateHeader(at, docs);
       const items = await snapshot(scope, day);
@@ -432,44 +535,13 @@ export async function executeTestRun(runId: string) {
       ];
       await appendStep(runId, { batch, text: `Input (${newRefs.length} new message${newRefs.length === 1 ? "" : "s"}):\n${user}` });
 
-      for (let step = 0; step < MAX_STEPS_PER_BATCH; step++) {
-        const res = await callModel(batch, messages, tools);
-        if (!res) return;
-        const calls = res.message.tool_calls ?? [];
-        const results: NonNullable<TestStep["toolCalls"]> = [];
-        messages.push({
-          role: "assistant",
-          content: res.message.content ?? null,
-          ...(calls.length ? { tool_calls: calls } : {}),
-          ...(res.message.reasoning_details
-            ? { reasoning_details: res.message.reasoning_details }
-            : res.message.reasoning_content
-              ? { reasoning_content: res.message.reasoning_content }
-              : {}),
-        });
-        try {
-          for (const call of calls) {
-            const { args, result } = await runTool(call.function.name, call.function.arguments, ctx);
-            results.push({ name: call.function.name, args, result });
-            messages.push({ role: "tool", tool_call_id: call.id, content: result });
-          }
-        } finally {
-          // The call is already paid for, so log it even if a tool crashed.
-          await appendStep(runId, {
-            batch,
-            text: res.message.content ?? undefined,
-            reasoning: res.message.reasoning_content,
-            toolCalls: results.length ? results : undefined,
-            usage: res.usage,
-            error: res.finishReason === "length" ? "Reply was cut off at the token limit" : undefined,
-          });
-        }
-        if (!calls.length) break;
-        if (step === MAX_STEPS_PER_BATCH - 1) await appendStep(runId, { batch, error: `Stopped after ${MAX_STEPS_PER_BATCH} steps` });
-      }
+      if (!(await respond(messages, ctx, MAX_STEPS_PER_BATCH))) return;
       seen.push(...newRefs);
       if (run.live) await db.update(captures).set({ processedAt: new Date() }).where(inArray(captures.id, newRefs.map((r) => r.capture.id)));
       await db.update(testRuns).set({ usage: total }).where(eq(testRuns.id, runId));
+      const next = batches[n + 1];
+      const over = easternMidnight(addDays(day, 1)) <= new Date();
+      if ((!next || dayKey(next.at) !== day) && over && !(await review(day))) return;
     }
 
     // Leave the status alone if it was stopped during the last call.

@@ -47,7 +47,7 @@ A task with no date is due at the next Tuesday officer meeting.
 1. Meeting Lumas.
 2. Meeting slides: announcements, introduction, QR codes (Discord, attendance), and meeting-specific content.
 3. Discord meeting announcements.
-4. Keep the website (thinkingmachinesncsu.edu) and Linktree current.
+4. Keep the website (thinkingmachinesncsu.org) and Linktree (linktr.ee/thinkingmachines) current. The Linktree is the one link to give people: it has the club's other links, like Discord.
 5. Outreach: partnerships with companies, student orgs, sponsors, and universities. Own each partnership until it happens.
 6. Tabling events: involvement fair, Pop Back, Koch tables. Schedule and coordinate.
 

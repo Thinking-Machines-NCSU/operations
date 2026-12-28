@@ -27,6 +27,7 @@ export default async function Home() {
         {roles && <span className="muted"> · {roles}</span>}
       </p>
       <p className="muted">The task board is coming next.</p>
+      <p><Link href="/calendar">Calendar</Link> <span className="muted small">· events, and which Google calendar shows them</span></p>
       <p><Link href="/memory">What the agent knows</Link> <span className="muted small">· memory, tasks and calendar</span></p>
       <p><Link href="/replies">Email replies</Link> <span className="muted small">· check what the agent wrote, then send it</span></p>
       {officer.isAdmin && <p><Link href="/test">Test runs</Link> <span className="muted small">· replay Discord, Drive and email through the agent</span></p>}

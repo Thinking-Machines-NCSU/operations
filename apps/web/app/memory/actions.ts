@@ -19,6 +19,7 @@ export async function deleteItem(form: FormData) {
       .where(and(eq(clubItems.id, id), isNull(clubItems.runId), isNull(clubItems.deletedAt)));
   }
   revalidatePath("/memory");
+  revalidatePath("/calendar");
 }
 
 export async function restoreItem(form: FormData) {

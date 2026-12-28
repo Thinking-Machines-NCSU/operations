@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { BadPayload, list, need, obj, opt, time } from "../drive/ingest";
 import { people } from "./address";
-import { isAccountMail, removeSecrets } from "./private";
+import { tidy } from "../private";
 import { approvedReplies, claimReply, recordOutcome } from "./replies";
 
 // Handles what the Apps Script in integrations/gmail-sync sends. The app remembers where the script got to in the
@@ -108,7 +108,6 @@ async function saveMessages(messages: Record<string, unknown>[], historyId: stri
       const sentAt = new Date(time(m, "at"));
       const subject = line(m, "subject") || "(no subject)";
       const body = clean(typeof m.text === "string" ? m.text : "").slice(0, MAX_TEXT).trim();
-      if (isAccountMail(`${line(m, "from")} ${line(m, "replyTo")}`, subject, body)) continue;
       const [from] = people(line(m, "from"));
       const to = people(line(m, "to", 20_000));
       const cc = people(line(m, "cc", 20_000));
@@ -125,7 +124,7 @@ async function saveMessages(messages: Record<string, unknown>[], historyId: stri
           source: "gmail", externalRef: id, channelId: GMAIL_CHANNEL, postedAt,
           author: fromClub ? "Club account" : from ? `${from.name ? `${from.name} ` : ""}<${from.address}>` : "Unknown sender",
           context: `Email “${subject.slice(0, 200)}”${fromClub ? ` to ${to.slice(0, 3).map((p) => p.address).join(", ") || "?"}` : ""}${late ? `, sent ${stamp(sentAt)}` : ""}`,
-          text: [removeSecrets(body), ...attachments.map((a) => `[attachment: ${clean(a as string).replace(/\s+/g, " ").slice(0, 200)}]`)].filter(Boolean).join("\n") || "(no new text)",
+          text: [tidy(body), ...attachments.map((a) => `[attachment: ${clean(a as string).replace(/\s+/g, " ").slice(0, 200)}]`)].filter(Boolean).join("\n") || "(no new text)",
           url: url?.startsWith("https://mail.google.com/") ? url : null,
         })
         .onConflictDoNothing()

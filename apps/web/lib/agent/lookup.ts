@@ -17,6 +17,9 @@ export type Hit = { words: string[]; score: number; rarest: number } & (
 /** The items or briefs of one test run, or the club's own when there's no run. */
 export const ownedBy = (runId: string | null, table: typeof clubItems | typeof clubBriefs = clubItems) => (runId ? eq(table.runId, runId) : isNull(table.runId));
 
+/** Cutting text can split an emoji in half, and Postgres refuses to save the halves. */
+export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/g, "");
+
 /** Form responses hold members' names and answers. The agent never needs them. */
 const searchableFile = and(isNull(driveFiles.removedAt), sql`${driveFiles.name} not ilike '%(responses)%'`);
 export const visibleFiles = (at: Date) => and(searchableFile, lte(driveFiles.createdTime, at));
@@ -91,7 +94,7 @@ export function excerpt(text: string, words: string[], length: number) {
   const lower = flat.toLowerCase();
   const first = Math.min(...words.map((w) => lower.indexOf(w)).filter((i) => i >= 0), flat.length);
   const start = first === flat.length ? 0 : Math.max(0, Math.min(first - length / 4, flat.length - length));
-  return `${start > 0 ? "…" : ""}${flat.slice(start, start + length)}${start + length < flat.length ? "…" : ""}`;
+  return `${start > 0 ? "…" : ""}${wellFormed(flat.slice(start, start + length))}${start + length < flat.length ? "…" : ""}`;
 }
 
 export type { Capture };

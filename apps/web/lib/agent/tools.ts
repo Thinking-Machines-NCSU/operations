@@ -1,8 +1,8 @@
 import "server-only";
-import { captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole } from "@operations/core";
+import { calendarEvents, captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole, type ClubCalendar } from "@operations/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { citeSection, type DocHit } from "../drive/search";
+import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { excerpt, lookup, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
@@ -22,6 +22,11 @@ const fn = (name: string, description: string, properties: Record<string, unknow
   type: "function",
   function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } },
 });
+
+const calendar = {
+  type: "string", enum: ["officers", "members"],
+  description: "Which Google calendar shows it. members: general meetings on the club's schedule; anyone can see the title, time and place. officers (default): everything else.",
+};
 
 export const TOOL_DEFS: ToolDef[] = [
   fn("create_task", "Add a task someone in the club needs to do.", {
@@ -48,6 +53,7 @@ export const TOOL_DEFS: ToolDef[] = [
     start_time: time,
     end_time: time,
     location: { type: "string" },
+    calendar,
     notes: { type: "string" },
     sources,
   }, ["title", "date", "sources"]),
@@ -58,6 +64,7 @@ export const TOOL_DEFS: ToolDef[] = [
     start_time: time,
     end_time: time,
     location: { type: "string" },
+    calendar,
     notes: { type: "string" },
     sources,
   }, ["ref", "sources"]),
@@ -105,6 +112,8 @@ export type ToolContext = {
   /** "Now" for the agent. */
   at: Date;
   mail: Mail;
+  /** The daily review may change an item because of the date alone, with nothing to cite. */
+  review?: boolean;
 };
 
 export type MessageRef = { ref: string; capture: Capture };
@@ -161,6 +170,7 @@ function roleArg(a: Args): ClubRole | undefined {
 }
 async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   const refs = a.sources;
+  if (ctx.review && a.ref && (refs === undefined || (Array.isArray(refs) && !refs.length))) return [];
   if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one ref");
   const found = refs.map((r) => {
     const ref = typeof r === "string" ? r.trim() : "";
@@ -190,6 +200,23 @@ async function nextRef(ctx: ToolContext, kind: ClubItem["kind"]) {
     .from(clubItems)
     .where(and(ownedBy(ctx.runId), eq(clubItems.kind, kind)));
   return `${prefix}${(row?.n ?? 0) + 1}`;
+}
+
+/** Anyone can see the members' calendar, so the agent only puts scheduled meetings there. Its other events go to the officers' one. */
+async function calendarFor(a: Args, ctx: ToolContext, date: string): Promise<{ on: ClubCalendar; said: string }> {
+  const asked = str(a, "calendar") ?? "officers";
+  if (asked !== "officers" && asked !== "members") throw new ToolError("calendar must be officers or members");
+  // It may hold a stranger's words, so it never goes straight to the public one.
+  if (ctx.mail.limited) return { on: "officers", said: asked === "members" ? " on the officers' calendar: events from outside email can't go straight to members" : "" };
+  if (asked === "members" && !(await meetingSchedule(ctx.at)).some((m) => m.date === date)) {
+    return { on: "officers", said: " on the officers' calendar: that date isn't a meeting on the club's schedule, so an officer has to publish it to members" };
+  }
+  return { on: asked, said: "" };
+}
+
+async function madeInGoogle(itemId: string) {
+  const [link] = await getDb().select().from(calendarEvents).where(eq(calendarEvents.itemId, itemId));
+  return Boolean(link && link.eventId !== itemId.replaceAll("-", ""));
 }
 
 const mergeSources = (existing: string[], added: string[]) => [...new Set([...existing, ...added])];
@@ -287,21 +314,23 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       return `Updated task ${item.ref}`;
     }
     case "create_event": {
+      const { on, said } = await calendarFor(a, ctx, dateArg(a, "date", true)!);
       const ref = await nextRef(ctx, "event");
       await db.insert(clubItems).values({
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
-        notes: str(a, "notes"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        notes: str(a, "notes"), calendar: on, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
-      return `Created event ${ref}`;
+      return `Created event ${ref}${said}`;
     }
     case "update_event": {
       const item = await findItem(ctx, str(a, "ref", true), "event");
+      const { on, said } = a.calendar && a.calendar !== item.calendar ? await calendarFor(a, ctx, dateArg(a, "date") ?? item.date ?? "") : { on: undefined, said: "" };
       await db.update(clubItems).set(defined({
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
-        location: str(a, "location"), notes: str(a, "notes"), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
+        location: str(a, "location"), notes: str(a, "notes"), calendar: on, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       })).where(eq(clubItems.id, item.id));
-      return `Updated event ${item.ref}`;
+      return `Updated event ${item.ref}${said}`;
     }
     case "remember": {
       const ref = await nextRef(ctx, "memory");
@@ -320,6 +349,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     case "delete_item": {
       const item = await findItem(ctx, str(a, "ref", true));
       const reason = str(a, "reason", true)!;
+      if (item.calendar === "members" && (await madeInGoogle(item.id))) throw new ToolError("an officer put that on the members' calendar, so only an officer can delete it. Create a task to check it instead");
       await db.update(clubItems).set({
         deletedAt: now, notes: [item.notes, `Deleted by agent: ${reason}`].filter(Boolean).join("\n"),
         sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,

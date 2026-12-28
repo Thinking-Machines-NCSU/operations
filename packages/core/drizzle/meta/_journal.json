@@ -57,6 +57,13 @@
       "when": 1798049755347,
       "tag": "0007_gmail",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798475191623,
+      "tag": "0008_calendar",
+      "breakpoints": true
     }
   ]
 }
