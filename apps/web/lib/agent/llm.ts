@@ -65,7 +65,7 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId:
       // Thinking counts too, and a long review can need more than 8,000. Only what's used is billed.
       max_tokens: 16000,
       // Keeps the whole session on one host, so the repeated prompt is billed at the cached rate.
-      ...(cfg.provider === "openrouter" ? { session_id: sessionId, ...(think ? {} : { reasoning: { enabled: false } }) } : {}),
+      ...(cfg.provider === "openrouter" ? { session_id: sessionId, reasoning: think ? { effort: "low" } : { enabled: false } } : {}),
     }),
     cache: "no-store",
   } as const;
