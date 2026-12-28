@@ -89,7 +89,7 @@ export async function limitForOutsideMail(name: string, args: Record<string, unk
     start_time: item.startTime, end_time: item.endTime, location: item.location, calendar: item.calendar, done: item.done,
   };
   // Models often repeat fields they aren't changing.
-  const changed = Object.keys(args).filter((k) => !["ref", "sources", "notes", "why"].includes(k) && args[k] !== undefined && args[k] !== null && args[k] !== "" && args[k] !== now[k]);
+  const changed = Object.keys(args).filter((k) => !["ref", "sources", "notes"].includes(k) && args[k] !== undefined && args[k] !== null && args[k] !== "" && args[k] !== now[k]);
   if (changed.length) return `Email from outside the club can't change ${changed.join(", ")} on an existing item. ${instead}`;
   if (typeof args.notes !== "string" || !args.notes.trim()) return "Nothing to change.";
   const notes = item.notes && !args.notes.includes(item.notes) ? `${item.notes}\n${args.notes}` : args.notes;

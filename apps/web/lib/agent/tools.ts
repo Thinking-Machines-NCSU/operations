@@ -18,8 +18,6 @@ const sources = {
 };
 const role = { type: "string", enum: [...CLUB_ROLES], description: "Officer role that owns it." };
 const eventRole = { type: "string", enum: [...CLUB_ROLES], description: "Officer role whose work it is, e.g. treasurer for a funding deadline. Leave out for whole-club events, such as general and officer meetings." };
-const why = { type: "string", description: "One short sentence for officers: why this exists, and why this owner and date, e.g. \"Zach asked for it on 9/2, and it's needed by Tuesday's meeting.\" No refs." };
-const whyChanged = { type: "string", description: "Only when the owner or date changes: the new reason, in one short sentence. No refs." };
 const date = { type: "string", description: "YYYY-MM-DD (Eastern time)." };
 const time = { type: "string", description: "HH:MM, 24-hour, Eastern time." };
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]): ToolDef => ({
@@ -39,9 +37,8 @@ export const TOOL_DEFS: ToolDef[] = [
     role,
     assignee: { type: "string", description: "Person's name if a specific officer owns it." },
     due_date: date,
-    why,
     sources,
-  }, ["title", "why", "sources"]),
+  }, ["title", "sources"]),
   fn("update_task", "Change an existing task: new details, new owner or date, or mark it done.", {
     ref: { type: "string", description: "Task ref, e.g. t3." },
     title: { type: "string" },
@@ -50,7 +47,6 @@ export const TOOL_DEFS: ToolDef[] = [
     assignee: { type: "string" },
     due_date: date,
     done: { type: "boolean" },
-    why: whyChanged,
     sources,
   }, ["ref", "sources"]),
   fn("create_event", "Add something happening at a specific date: a meeting, speaker, tabling, deadline.", {
@@ -62,9 +58,8 @@ export const TOOL_DEFS: ToolDef[] = [
     calendar,
     role: eventRole,
     notes: { type: "string" },
-    why,
     sources,
-  }, ["title", "date", "why", "sources"]),
+  }, ["title", "date", "sources"]),
   fn("update_event", "Change an existing event's details.", {
     ref: { type: "string", description: "Event ref, e.g. e2." },
     title: { type: "string" },
@@ -75,14 +70,12 @@ export const TOOL_DEFS: ToolDef[] = [
     calendar,
     role: eventRole,
     notes: { type: "string" },
-    why: whyChanged,
     sources,
   }, ["ref", "sources"]),
   fn("remember", "Save one lasting fact about the club that isn't a task or event (a decision, a contact, how something works).", {
     fact: { type: "string", description: "One fact that makes sense on its own months from now: full names, and the date if it could change." },
-    why: { type: "string", description: "One short sentence for officers: why this is worth remembering. No refs." },
     sources,
-  }, ["fact", "why", "sources"]),
+  }, ["fact", "sources"]),
   fn("update_memory", "Change a remembered fact when something new replaces or adds to it. Give the whole fact as it is now.", {
     ref: { type: "string", description: "Memory ref, e.g. f4." },
     fact: { type: "string" },
@@ -169,8 +162,6 @@ function dateArg(a: Args, key: string, required = false) {
   if (v && (!DATE_RE.test(v) || Number.isNaN(Date.parse(v)))) throw new ToolError(`${key} must be YYYY-MM-DD`);
   return v;
 }
-/** Shown to officers. Never worth refusing a call over. */
-const whyArg = (a: Args) => (typeof a.why === "string" && a.why.trim() ? a.why.trim().slice(0, 300) : undefined);
 function timeArg(a: Args, key: string) {
   const v = str(a, key);
   if (v && !TIME_RE.test(v)) throw new ToolError(`${key} must be HH:MM (24-hour)`);
@@ -319,7 +310,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const ref = await nextRef(ctx, "task");
       const values = {
         runId: ctx.runId, kind: "task", ref, title: str(a, "title", true)!, notes: str(a, "notes"), role: roleArg(a),
-        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       } as const;
       await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Created task ${ref}`;
@@ -329,7 +320,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const done = a.done === undefined ? undefined : Boolean(a.done);
       await change(item, {
         title: str(a, "title"), notes: str(a, "notes"), role: roleArg(a), assignee: str(a, "assignee"),
-        date: dateArg(a, "due_date"), done, why: whyArg(a), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
+        date: dateArg(a, "due_date"), done, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
       });
       return `Updated task ${item.ref}`;
     }
@@ -339,7 +330,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const values = {
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
-        notes: str(a, "notes"), role: roleArg(a), calendar: on, why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       } as const;
       await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Created event ${ref}${said}`;
@@ -349,14 +340,14 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const { on, said } = a.calendar && a.calendar !== item.calendar ? await calendarFor(a, ctx, dateArg(a, "date") ?? item.date ?? "") : { on: undefined, said: "" };
       await change(item, {
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
-        location: str(a, "location"), notes: str(a, "notes"), role: roleArg(a), calendar: on, why: whyArg(a), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
+        location: str(a, "location"), notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
       });
       return `Updated event ${item.ref}${said}`;
     }
     case "remember": {
       const ref = await nextRef(ctx, "memory");
       const values = {
-        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       } as const;
       await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Remembered ${ref}`;

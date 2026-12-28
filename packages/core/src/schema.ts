@@ -289,7 +289,7 @@ export const clubItems = pgTable(
     doneAt: timestamp("done_at", { withTimezone: true }),
     /** Officer who marked it done; null if the agent did. */
     doneById: uuid("done_by_id").references(() => officers.id, { onDelete: "set null" }),
-    /** The agent's one-sentence reason for making it, with this owner and date. */
+    /** Unused: the agent no longer writes a reason. Older items may still have one. */
     why: text("why"),
     /** Capture ids of the messages this item came from (every create/update appends). */
     sourceIds: uuid("source_ids").array().notNull().default(sql`'{}'::uuid[]`),
