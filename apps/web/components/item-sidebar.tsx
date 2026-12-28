@@ -55,7 +55,7 @@ function Source({ context: { capture, before, after, docNow } }: { context: Sour
   );
 }
 
-/** One task or event, why the agent made it, and everything it came from. */
+/** One task or event, with everything it came from. */
 export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sources: SourceContext[]; closeHref: string }) {
   const isEvent = item.kind === "event";
   const facts = [
@@ -76,7 +76,6 @@ export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sour
           </div>
         </div>
         {item.notes && <p className="item-notes">{item.notes}</p>}
-        {item.why && <section><h3>Why it&apos;s here</h3><p className="item-notes">{item.why}</p></section>}
         <section>
           <h3>{sources.length > 1 ? `Where this came from (${sources.length})` : "Where this came from"}</h3>
           {sources.length ? <ul className="sources">{sources.map((s) => <Source key={s.capture.id} context={s} />)}</ul> : <p className="muted">No source was saved for this.</p>}
