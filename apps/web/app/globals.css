@@ -165,7 +165,7 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 
 /* Timeline */
 .timeline h2 { display: flex; align-items: center; gap: 10px; }
-.timeline .count { display: inline-block; font-family: var(--font-body), system-ui, sans-serif; }
+.timeline .fresh { margin-left: 4px; font-family: var(--font-body), system-ui, sans-serif; font-size: 13px; font-weight: 400; color: var(--muted); }
 .timeline ol > li { position: relative; padding: 0 0 16px 26px; font-size: 15px; overflow-wrap: anywhere; }
 .timeline ol > li:not(:last-child)::before { content: ""; position: absolute; left: 4px; top: 22px; bottom: 0; width: 2px; background: var(--line); }
 .tl-dot { position: absolute; left: 0; top: 6px; width: 10px; height: 10px; border-radius: 50%; }
@@ -203,7 +203,7 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--text); }
 .icon-button:hover { background: var(--raised); }
 .sidebar-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 22px 22px; display: grid; align-content: start; gap: 20px; }
-.sidebar-body h2 { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
+.sidebar-body h2 { margin: 0; font-family: inherit; font-size: 24px; overflow-wrap: anywhere; }
 .sidebar-body h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; font-size: 15px; }
 .item-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

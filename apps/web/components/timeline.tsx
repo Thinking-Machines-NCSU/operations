@@ -49,7 +49,7 @@ export function Timeline({ rows, seenAt }: { rows: TimelineRow[]; seenAt: string
 
   return (
     <section ref={ref} className="timeline">
-      <h2>Timeline <span role="status">{fresh > 0 && <span className="count">{fresh} new</span>}</span></h2>
+      <h2>Timeline <span role="status">{fresh > 0 && <span className="fresh">{fresh} new</span>}</span></h2>
       {rows.length === 0 ? <p className="muted">Nothing yet. What the agent and officers do will show up here.</p> : (
         <ol>
           {rows.slice(0, shown).map((r) => (
