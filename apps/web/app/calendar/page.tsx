@@ -20,12 +20,11 @@ const QUIET_TOO_LONG_MS = 20 * 60_000;
 const TASKS_SHOWN = 2, EVENTS_SHOWN = 2;
 
 type View = "month" | "week" | "day";
-/** Everything the page shows is in its address. `from` is the view a day was opened from, and `all` shows a phone the weeks already past. */
-type Place = { view: View; date: string; from?: "week"; all?: boolean; item?: string };
+/** Everything the page shows is in its address. `all` shows a phone the weeks already past. */
+type Place = { view: View; date: string; all?: boolean; item?: string };
 
-function href({ view, date, from, all, item }: Place) {
+function href({ view, date, all, item }: Place) {
   const q = new URLSearchParams({ view, date });
-  if (from) q.set("from", from);
   if (all) q.set("all", "1");
   if (item) q.set("item", item);
   return `/calendar?${q}`;
@@ -35,8 +34,8 @@ const titleOf = (view: View, date: string, today: string) => {
   const year = date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`;
   return view === "month" ? monthTitle(date) : view === "week" ? weekTitle(weekStart(date)) + year : longDay(date) + year;
 };
-/** The view a week or day sits inside. */
-const above = ({ view, date, from }: Place): Place | null => (view === "month" ? null : { view: view === "day" && from ? "week" : "month", date });
+/** A month opens into weeks, and a week into days. */
+const above = ({ view, date }: Place): Place | null => (view === "month" ? null : { view: view === "day" ? "week" : "month", date });
 const step = ({ view, date }: Place, by: number) => (view === "month" ? `${shiftMonth(date, by)}-01` : addDays(date, view === "week" ? 7 * by : by));
 
 /** Every day in view: whole weeks for a month. */
@@ -53,12 +52,12 @@ const Arrow = ({ d }: { d: string }) => (
 );
 const LEFT = "M15 5l-7 7 7 7", RIGHT = "M9 5l7 7-7 7", BACK = "M19 12H5M11 6l-6 6 6 6";
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ view?: string; date?: string; from?: string; all?: string; item?: string }> }) {
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ view?: string; date?: string; all?: string; item?: string }> }) {
   await requireOfficer();
   const params = await searchParams;
   const today = clubToday();
   const view: View = params.view === "week" || params.view === "day" ? params.view : "month";
-  const place: Place = { view, date: isDay(params.date) ? params.date : today, from: view === "day" && params.from === "week" ? "week" : undefined, all: params.all === "1" };
+  const place: Place = { view, date: isDay(params.date) ? params.date : today, all: params.all === "1" };
   const days = daysIn(place);
   const month = place.date.slice(0, 7);
   const [items, google] = await Promise.all([
@@ -97,22 +96,31 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     return { tasks: list.filter((i) => i.kind === "task"), events: list.filter((i) => i.kind === "event") };
   };
 
+  /** The date keeps to this month, so going back returns here. */
+  const weekHref = (day: string) => href({ view: "week", date: days.find((d) => weekStart(d) === weekStart(day) && d.slice(0, 7) === month)! });
+
   const Day = ({ day }: { day: string }) => {
     const { tasks, events } = on(day);
     const tasksShown = tasks.length > TASKS_SHOWN ? 1 : TASKS_SHOWN;
     const more = view === "month" ? Math.max(0, tasks.length - tasksShown) + Math.max(0, events.length - EVENTS_SHOWN) : 0;
-    const into = href({ view: "day", date: day, from: view === "week" ? "week" : undefined });
     const free = !tasks.length && !events.length;
     return (
       <li className={`cal-day${day === today ? " today" : ""}${view === "month" && day.slice(0, 7) !== month ? " other" : ""}${free ? " free" : ""}`}>
-        <Link href={into} className="cal-into-day" aria-label={`Open ${longDay(day)}${day === today ? ", today" : ""}`}>
-          {view === "month" && <span className="cal-number">{Number(day.slice(8))}</span>}
-          <span className="cal-weekday">{day === today ? "Today" : shortDay(day)}</span>
-        </Link>
+        {view === "month" ? (
+          <div className="cal-date">
+            <span className="cal-number" aria-hidden="true">{Number(day.slice(8))}</span>
+            <span className="cal-weekday" aria-hidden="true">{day === today ? "Today" : shortDay(day)}</span>
+            <span className="sr-only">{longDay(day)}{day === today && ", today"}</span>
+          </div>
+        ) : (
+          <Link href={href({ view: "day", date: day })} className="cal-date cal-into-day" aria-label={`Open ${longDay(day)}${day === today ? ", today" : ""}`}>
+            <span className="cal-weekday">{day === today ? "Today" : shortDay(day)}</span>
+          </Link>
+        )}
         <div className="cal-items">
           {tasks.map((t, n) => chip(t, view === "month" && n >= tasksShown))}
           {events.map((e, n) => chip(e, view === "month" && n >= EVENTS_SHOWN))}
-          {more > 0 && <Link href={into} className="cal-more" aria-label={`${more} more on ${longDay(day)}`}>{more} more</Link>}
+          {more > 0 && <Link href={weekHref(day)} className="cal-more" aria-label={`${more} more on ${longDay(day)}, open the week`}>{more} more</Link>}
           {free && <span className="cal-nothing muted">Nothing</span>}
         </div>
       </li>
@@ -131,8 +139,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         {hidden && <Link href={href({ ...place, all: true })} scroll={false} className="cal-earlier">Show earlier weeks</Link>}
         {weeks.map((week) => (
           <section key={week[0]} className={`cal-week${inMonth(week) ? "" : " free"}${!place.all && past(week) ? " past" : ""}`}>
-            {/* The date keeps to this month, so going back returns here. */}
-            <Link href={href({ view: "week", date: week.find((d) => d.slice(0, 7) === month)! })} className="cal-into-week" aria-label={`Open the week of ${weekTitle(week[0]!)}`}>
+            <Link href={weekHref(week[0]!)} className="cal-into-week" aria-label={`Open the week of ${weekTitle(week[0]!)}`}>
               <span>{weekTitle(week[0]!)}</span><Arrow d={RIGHT} />
             </Link>
             <ol className="cal-days">{week.map((day) => <Day key={day} day={day} />)}</ol>

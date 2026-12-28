@@ -120,7 +120,9 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-event { position: relative; display: grid; align-content: center; min-height: 44px; padding: 8px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 .week-event strong { font-weight: 600; }
 .week-none { margin: 10px 0 0; }
-.week-none a { color: var(--text); font-weight: 500; }
+/* The next event, coming into view from beyond the week. */
+.week-ahead { position: relative; background: var(--raised); border-radius: 0 16px 16px 0; }
+.week-ahead::before { content: ""; position: absolute; inset: 0 100% 0 auto; width: 75%; background: linear-gradient(to right, transparent, var(--raised)); pointer-events: none; }
 .tasks { display: grid; gap: 8px; }
 .task { position: relative; display: grid; grid-template: "role title due" auto "role who due" auto / 98px minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 14px; min-height: 66px; padding: 12px 16px 12px 13px; border-radius: 16px; background: var(--surface); color: var(--text); text-decoration: none; }
 .task.mine { background: var(--mine); }
@@ -163,6 +165,7 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
   .week-day { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; min-height: 0; padding: 0; background: none; }
   .week-day.today { background: none; }
   .week-day.empty { display: none; }
+  .week-ahead::before { display: none; }
   .week-label { margin: 0; font-size: 15px; }
   .task { grid-template: "title title due" auto "role who due" auto / auto minmax(0, 1fr) auto; gap: 6px 10px; }
   .task .role { justify-self: start; }
@@ -195,8 +198,8 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .cal-day { position: relative; min-height: 112px; border-radius: 16px; background: #262120; }
 .cal-day.other { background: none; }
 .cal-day.today { background: var(--raised); }
-.cal-into-day { display: block; padding: 6px 11px; border-radius: 16px; font-size: 14px; color: var(--muted); text-decoration: none; }
-.today .cal-into-day { font-weight: 600; color: var(--text); }
+.cal-date { display: block; padding: 6px 11px; border-radius: 16px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.today .cal-date { font-weight: 600; color: var(--text); }
 .cal-into-day:hover { color: var(--text); }
 .cal-items { display: grid; gap: 4px; padding: 4px 6px 8px; }
 .cal-task, .cal-event { position: relative; border-radius: 12px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
@@ -243,7 +246,7 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
   .cal-into-week:hover, .cal-into-day:hover { background: var(--panel); }
   .cal-days { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .cal-day.cal-day { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: start; min-height: 44px; background: none; }
-  .cal-into-day { display: flex; align-items: center; min-height: 44px; margin-left: -6px; padding: 0 6px; border-radius: 12px; font-size: 15px; }
+  .cal-date { display: flex; align-items: center; min-height: 44px; margin-left: -6px; padding: 0 6px; border-radius: 12px; font-size: 15px; }
   .cal-items { gap: 6px; padding: 0; align-content: center; min-height: 44px; }
   .cal-nothing { display: block; font-size: 15px; }
 }

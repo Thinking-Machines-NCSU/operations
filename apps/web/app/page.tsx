@@ -1,7 +1,7 @@
 import { clubItems, type ClubItem, type Officer } from "@operations/core";
 import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
 import Link from "next/link";
-import { addDays, clock, clubToday, dayLabel, dueLabel, longDay } from "@/components/dates";
+import { addDays, clock, clubToday, dayLabel, dueLabel } from "@/components/dates";
 import { ItemSidebar } from "@/components/item-sidebar";
 import { findItem, sourcesOf } from "@/components/open-item";
 import { ROLE_LABELS } from "@/components/roles";
@@ -31,31 +31,37 @@ function isMine(task: ClubItem, officer: Officer) {
 
 function Week({ events, next, open, today }: { events: ClubItem[]; /** The first event after these days, if they have none. */ next: ClubItem | undefined; open: ClubItem | undefined; today: string }) {
   const days = Array.from({ length: DAYS_SHOWN }, (_, n) => addDays(today, n - 1));
+  const card = (e: ClubItem) => (
+    <Link key={e.id} {...linkTo(e, open)} className={`week-event${e.role ? ` role-${e.role}` : ""}`}>
+      <strong>{e.title}</strong>
+      {e.startTime && <span>{clock(e.startTime)}</span>}
+      <RowStatus />
+    </Link>
+  );
   return (
     <section>
       <h1>This week</h1>
       <ol className="week">
-        {days.map((day) => {
+        {/* In an empty week, the last day gives its place to a look ahead at the next event. */}
+        {(next ? days.slice(0, -1) : days).map((day) => {
           const list = events.filter((e) => e.date === day);
           return (
             <li key={day} className={`week-day${day === today ? " today" : ""}${list.length ? "" : " empty"}`}>
               <span className="week-label">{dayLabel(day, today)}</span>
               <div className="week-events">
-                {list.map((e) => (
-                  <Link key={e.id} {...linkTo(e, open)} className={`week-event${e.role ? ` role-${e.role}` : ""}`}>
-                    <strong>{e.title}</strong>
-                    {e.startTime && <span>{clock(e.startTime)}</span>}
-                    <RowStatus />
-                  </Link>
-                ))}
+                {list.map(card)}
               </div>
             </li>
           );
         })}
+        {next && (
+          <li className="week-day week-ahead">
+            <span className="week-label"><span className="sr-only">Next event, </span>{dueLabel(next.date!, today)}</span>
+            <div className="week-events">{card(next)}</div>
+          </li>
+        )}
       </ol>
-      {events.length === 0 && (next
-        ? <p className="muted week-none">Next: <Link {...linkTo(next, open)}>{next.title}</Link>, {longDay(next.date!)}{next.startTime && `, ${clock(next.startTime)}`}</p>
-        : <p className="muted week-none">Nothing on the calendar yet.</p>)}
+      {events.length === 0 && !next && <p className="muted week-none">Nothing on the calendar yet.</p>}
     </section>
   );
 }
