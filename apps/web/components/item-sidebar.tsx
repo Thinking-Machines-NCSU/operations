@@ -1,5 +1,6 @@
 import type { Capture, ClubItem } from "@operations/core";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { changesOnly } from "@/lib/drive/text";
 import type { SourceContext } from "@/lib/sources";
 import { clubToday, dueLabel, longDay, postedAt, timeRange } from "./dates";
@@ -56,7 +57,7 @@ function Source({ context: { capture, before, after, docNow } }: { context: Sour
 }
 
 /** One task or event, with everything it came from. */
-export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sources: SourceContext[]; closeHref: string }) {
+export function ItemSidebar({ item, sources, closeHref, onCalendar = false, children }: { item: ClubItem; sources: SourceContext[]; closeHref: string; /** Already on the Calendar page, so there's no link to it. */ onCalendar?: boolean; /** Shown above the sources. */ children?: ReactNode }) {
   const isEvent = item.kind === "event";
   const facts = [
     item.done && "Done",
@@ -76,13 +77,14 @@ export function ItemSidebar({ item, sources, closeHref }: { item: ClubItem; sour
           </div>
         </div>
         {item.notes && <p className="item-notes">{item.notes}</p>}
+        {children}
         <section>
           <h3>{sources.length > 1 ? `Where this came from (${sources.length})` : "Where this came from"}</h3>
           {sources.length ? <ul className="sources">{sources.map((s) => <Source key={s.capture.id} context={s} />)}</ul> : <p className="muted">No source was saved for this.</p>}
         </section>
       </div>
       <div className="sidebar-actions">
-        {isEvent && item.date && <Link className="button" href={`/calendar?month=${item.date.slice(0, 7)}&event=${item.id}`}>Open in calendar</Link>}
+        {isEvent && item.date && !onCalendar && <Link className="button" href={`/calendar?date=${item.date}&item=${item.id}`}>Open in calendar</Link>}
         <ItemActions id={item.id} done={isEvent ? null : item.done} closeHref={closeHref} />
       </div>
     </Sidebar>

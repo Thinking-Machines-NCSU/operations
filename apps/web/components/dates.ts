@@ -13,8 +13,21 @@ export const timeRange = (start: string, end: string | null) => (end ? `${clock(
 /** Column heading in the week: Yesterday, Today, then "Thu 14". */
 export function dayLabel(day: string, today: string) {
   const n = daysBetween(today, day);
-  return n === -1 ? "Yesterday" : n === 0 ? "Today" : `${format(day, { weekday: "short" })} ${Number(day.slice(8))}`;
+  return n === -1 ? "Yesterday" : n === 0 ? "Today" : shortDay(day);
 }
+/** "Thu 14" */
+export const shortDay = (day: string) => `${format(day, { weekday: "short" })} ${Number(day.slice(8))}`;
+/** A real date from an address, in this century. */
+export const isDay = (s: string | undefined): s is string => /^20\d\d-\d\d-\d\d$/.test(s ?? "") && !Number.isNaN(Date.parse(s!)) && addDays(s!, 0) === s;
+export const weekStart = (day: string) => addDays(day, -new Date(day).getUTCDay());
+/** "January 10 to 16", "January 31 to February 6" */
+export function weekTitle(start: string) {
+  const end = addDays(start, 6);
+  return `${format(start, { month: "long", day: "numeric" })} to ${start.slice(5, 7) === end.slice(5, 7) ? Number(end.slice(8)) : format(end, { month: "long", day: "numeric" })}`;
+}
+export const monthTitle = (day: string) => format(day, { month: "long", year: "numeric" });
+/** The month a number of months away, as "YYYY-MM". */
+export const shiftMonth = (day: string, by: number) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7);
 export const longDay = (day: string) => format(day, { weekday: "long", month: "long", day: "numeric" });
 
 /** When a task is due, as short as it can be said. */

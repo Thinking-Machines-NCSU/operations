@@ -1,8 +1,9 @@
 import { clubItems, type ClubItem, type Officer } from "@operations/core";
-import { and, asc, between, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
 import Link from "next/link";
 import { addDays, clock, clubToday, dayLabel, dueLabel, longDay } from "@/components/dates";
 import { ItemSidebar } from "@/components/item-sidebar";
+import { findItem, sourcesOf } from "@/components/open-item";
 import { ROLE_LABELS } from "@/components/roles";
 import { RowStatus } from "@/components/row-status";
 import { Timeline } from "@/components/timeline";
@@ -10,7 +11,6 @@ import { timelineRows } from "@/components/timeline-rows";
 import { recentActivity } from "@/lib/activity";
 import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { captureWithContext, type SourceContext } from "@/lib/sources";
 
 /** Yesterday, today, and the next five days. */
 const DAYS_SHOWN = 7;
@@ -90,20 +90,6 @@ async function nextEvent(after: string) {
     .where(and(eq(clubItems.kind, "event"), gt(clubItems.date, after), isNull(clubItems.runId), isNull(clubItems.deletedAt)))
     .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`).limit(1);
   return event;
-}
-
-/** An item opened from the timeline may be done, or outside the days shown. */
-async function findItem(id: string | undefined) {
-  if (!id || !/^[0-9a-f-]{36}$/.test(id)) return undefined;
-  const [item] = await getDb().select().from(clubItems)
-    .where(and(eq(clubItems.id, id), isNull(clubItems.runId), isNull(clubItems.deletedAt), ne(clubItems.kind, "memory")));
-  return item;
-}
-
-/** What it came from, oldest first, each with the conversation around it. */
-async function sourcesOf(item: ClubItem) {
-  const found = await Promise.all(item.sourceIds.map((id) => captureWithContext(id)));
-  return found.filter((s): s is SourceContext => s !== null).sort((a, b) => (a.capture.postedAt?.getTime() ?? 0) - (b.capture.postedAt?.getTime() ?? 0));
 }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
