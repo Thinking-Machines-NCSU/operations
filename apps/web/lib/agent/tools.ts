@@ -16,6 +16,7 @@ const sources = {
   description: "Refs of the messages (m12) or doc sections (d3) this is based on. Required.",
 };
 const role = { type: "string", enum: [...CLUB_ROLES], description: "Officer role that owns it." };
+const eventRole = { type: "string", enum: [...CLUB_ROLES], description: "Officer role whose work it is, e.g. treasurer for a funding deadline. Leave out for whole-club events, such as general and officer meetings." };
 const date = { type: "string", description: "YYYY-MM-DD (Eastern time)." };
 const time = { type: "string", description: "HH:MM, 24-hour, Eastern time." };
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]): ToolDef => ({
@@ -54,6 +55,7 @@ export const TOOL_DEFS: ToolDef[] = [
     end_time: time,
     location: { type: "string" },
     calendar,
+    role: eventRole,
     notes: { type: "string" },
     sources,
   }, ["title", "date", "sources"]),
@@ -65,6 +67,7 @@ export const TOOL_DEFS: ToolDef[] = [
     end_time: time,
     location: { type: "string" },
     calendar,
+    role: eventRole,
     notes: { type: "string" },
     sources,
   }, ["ref", "sources"]),
@@ -319,7 +322,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       await db.insert(clubItems).values({
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
-        notes: str(a, "notes"), calendar: on, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       });
       return `Created event ${ref}${said}`;
     }
@@ -328,7 +331,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const { on, said } = a.calendar && a.calendar !== item.calendar ? await calendarFor(a, ctx, dateArg(a, "date") ?? item.date ?? "") : { on: undefined, said: "" };
       await db.update(clubItems).set(defined({
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
-        location: str(a, "location"), notes: str(a, "notes"), calendar: on, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
+        location: str(a, "location"), notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
       })).where(eq(clubItems.id, item.id));
       return `Updated event ${item.ref}${said}`;
     }
