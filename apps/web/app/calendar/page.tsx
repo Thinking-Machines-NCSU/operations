@@ -69,10 +69,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   return (
     <main className="wide">
-      <header className="top">
-        <h1>Calendar</h1>
-        <Link href="/">Home</Link>
-      </header>
+      <h1>Calendar</h1>
       {quiet && <p className="error small" role="alert">{google.lastCheck ? "The Google Calendar script hasn't checked in for a while." : "Google Calendar isn't connected yet."} Changes here won&apos;t show up there until it runs.</p>}
       <nav className="month-nav" aria-label="Month">
         <Link href={`/calendar?month=${shiftMonth(month, -1)}`} aria-label="Previous month">←</Link>

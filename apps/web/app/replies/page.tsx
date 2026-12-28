@@ -1,6 +1,5 @@
 import { captures, emails, replyDrafts, type Capture, type Email, type ReplyDraft } from "@operations/core";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { requireOfficer } from "@/lib/auth";
@@ -128,11 +127,8 @@ export default async function RepliesPage({ searchParams }: { searchParams: Prom
   return (
     <main>
       {open.some((r) => r.status === "approved" || r.status === "sending") && <AutoRefresh everyMs={5000} />}
-      <header className="top">
-        <h1>Email replies</h1>
-        <Link href="/">Home</Link>
-      </header>
-      <p className="muted">The agent wrote these. Edit one, then send it, or put it in Gmail as a draft and finish it there.</p>
+      <h1>Drafts</h1>
+      <p className="muted">The agent wrote these email replies. Edit one, then send it, or put it in Gmail as a draft and finish it there.</p>
       {quiet && <p className="error small" role="alert">{gmail.lastCheck ? `The Gmail script last checked in ${when(gmail.lastCheck)}.` : "The Gmail script hasn't checked in yet."} Replies won&apos;t go out until it runs.</p>}
       {error === "handled" && <p className="error" role="alert">That click did nothing: the reply was empty, or someone handled it first. Here&apos;s how it stands now.</p>}
       {open.length === 0 && <p className="muted">Nothing to check.</p>}

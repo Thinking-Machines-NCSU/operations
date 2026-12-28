@@ -114,7 +114,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
           {batches.length === 0 && <p className="muted small">Importing messages…</p>}
           {batches.map((b) => (
             <details key={b} open={run.status === "running" && b === batches[batches.length - 1]}>
-              <summary>{b} <span className="muted small">({run.messageCount?.[b] ?? "?"} messages · {costs.get(b)!.calls} calls · {formatCost(costs.get(b)!.cost)})</span></summary>
+              <summary>{b} <span className="muted small">({run.messageCount?.[b] !== undefined && `${run.messageCount[b]} messages · `}{costs.get(b)!.calls} calls · {formatCost(costs.get(b)!.cost)})</span></summary>
               {run.steps.filter((s) => s.batch === b).map((s, i) => <Step key={i} step={s} />)}
             </details>
           ))}

@@ -1,6 +1,5 @@
 import { clubBriefs, clubItems, type ClubItem } from "@operations/core";
 import { asc, desc, isNull } from "drizzle-orm";
-import Link from "next/link";
 import { ClubItemRow } from "@/components/club-item";
 import { SubmitButton } from "@/components/submit-button";
 import { requireOfficer } from "@/lib/auth";
@@ -29,10 +28,7 @@ export default async function MemoryPage() {
 
   return (
     <main>
-      <header className="top">
-        <h1>What the agent knows</h1>
-        <Link href="/">Home</Link>
-      </header>
+      <h1>What the agent knows</h1>
       <p className="muted">Hover an item to see where it came from. If something is wrong, delete it and the agent won&apos;t add it back.</p>
       {brief && (
         <details className="card">
