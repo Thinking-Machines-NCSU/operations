@@ -11,11 +11,16 @@ export function AccountMenu({ name, children }: { name: string; children: ReactN
     const close = (e: Event) => {
       const menu = ref.current;
       if (!menu?.open) return;
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.contains(e.target as Node)) menu.open = false;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        // Closing the menu is all this Escape does.
+        e.preventDefault();
+        menu.open = false;
+      } else if (!menu.contains(e.target as Node)) menu.open = false;
     };
     document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+    document.addEventListener("keydown", close, true);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close, true); };
   }, []);
   return (
     <details className="account" ref={ref}>
