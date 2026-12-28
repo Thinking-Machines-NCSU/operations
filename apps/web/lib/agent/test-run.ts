@@ -1,5 +1,5 @@
 import "server-only";
-import { calendarEvents, captures, clubBriefs, clubItems, driveFiles, driveSections, officers, testRuns, type Capture, type ClubItem, type TestStep } from "@operations/core";
+import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFiles, driveSections, officers, testRuns, type Capture, type ClubItem, type TestStep } from "@operations/core";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { CLUB_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
@@ -88,6 +88,7 @@ You follow the club's Discord and its Google Drive folder as things happen. Each
 - Before creating anything, check the current items. If it already exists, update it instead (new details, new owner, new date, or mark a task done when someone says it's handled). Never create duplicates.
 - Delete an item if it was cancelled or you got it wrong.
 - "Deleted by officers" lists things an officer removed. They didn't want them, so don't add them back unless someone newly asks for it.
+- An officer's own choice wins. Leave a task done if an officer finished it, and leave an item alone if an officer kept it: don't reopen, finish or delete it unless someone newly says so.
 - Most chatter needs nothing. If there's nothing worth recording, make no tool calls and reply "nothing".
 - Make all the tool calls you need in one reply rather than one at a time.
 - Every tool call that changes an item must cite the refs it's based on: messages (m12) and doc sections (d3).
@@ -134,7 +135,7 @@ function formatMessage(ref: string, c: Capture, text = c.text) {
   return `${ref} ${c.context ?? ""} ${c.author ?? "?"} (${when}): ${quoteMail(c, text)}`;
 }
 
-function formatItem(i: ClubItem) {
+function formatItem(i: ClubItem, by?: string) {
   const bits = [
     i.role && `role ${i.role}`,
     i.assignee && `assignee ${i.assignee}`,
@@ -142,7 +143,7 @@ function formatItem(i: ClubItem) {
     i.startTime && `${i.startTime}${i.endTime ? `-${i.endTime}` : ""}`,
     i.location && `at ${i.location}`,
     i.kind === "event" && (i.calendar === "members" ? "public, on the members' calendar" : i.calendar ? "on the officers' calendar" : "not on a Google calendar"),
-    i.done && "DONE",
+    i.done ? `DONE${by ? ` by ${by}, an officer` : ""}` : by && `kept ${i.kind === "task" ? "open " : ""}by ${by}, an officer`,
   ].filter(Boolean);
   return `${i.ref} [${i.kind}] ${i.title}${bits.length ? ` (${bits.join(", ")})` : ""}${i.notes ? ` | notes: ${i.notes.replace(/\n/g, " ")}` : ""}`;
 }
@@ -165,6 +166,16 @@ async function calendarEdits(runId: string | null, day: string) {
   const rows = await getDb().select({ item: clubItems, change: calendarEvents.change }).from(calendarEvents).innerJoin(clubItems, eq(clubItems.id, calendarEvents.itemId))
     .where(and(gte(calendarEvents.changedAt, easternMidnight(day)), lt(calendarEvents.changedAt, easternMidnight(addDays(day, 1)))));
   return rows.length ? `\nChanged by people in Google Calendar today (the items already match):\n${rows.map((r) => `- ${r.item.ref} ${r.item.title}: ${r.change}`).join("\n")}` : "";
+}
+
+/** Items whose current state an officer chose: marked done, reopened or brought back, with nothing doing the same since. */
+async function settledByOfficers(items: ClubItem[]) {
+  const rows = items.length ? await getDb()
+    .selectDistinctOn([clubActivity.itemId], { itemId: clubActivity.itemId, actor: clubActivity.actor, name: officers.name })
+    .from(clubActivity).leftJoin(officers, eq(officers.id, clubActivity.officerId))
+    .where(and(inArray(clubActivity.itemId, items.map((i) => i.id)), inArray(clubActivity.action, ["done", "reopened", "restored"])))
+    .orderBy(clubActivity.itemId, desc(clubActivity.at)) : [];
+  return new Map(rows.filter((r) => r.actor === "officer").map((r) => [r.itemId!, r.name ?? "someone"]));
 }
 
 async function snapshot(runId: string | null, today: string, refOf?: Map<string, string>) {
@@ -194,10 +205,11 @@ async function snapshot(runId: string | null, today: string, refOf?: Map<string,
     .where(and(ownedBy(runId), or(isNotNull(clubItems.deletedById), inArray(clubItems.id, db.select({ id: calendarEvents.itemId }).from(calendarEvents).where(eq(calendarEvents.deletedInGoogle, true)))), gte(clubItems.deletedAt, easternMidnight(addDays(today, -REJECTED_DAYS)))))
     .orderBy(desc(clubItems.deletedAt))
     .limit(MAX_REJECTED);
+  const by = await settledByOfficers(shown);
   return [
     shown.map((i) => {
       const from = i.sourceIds.map((id) => refOf?.get(id)).filter(Boolean);
-      return formatItem(i) + (from.length ? ` | from ${from.join(", ")}` : "");
+      return formatItem(i, by.get(i.id)) + (from.length ? ` | from ${from.join(", ")}` : "");
     }).join("\n") || "(none yet)",
     memories.length > MAX_MEMORIES && `(${memories.length - MAX_MEMORIES} older memories not shown; search finds them)`,
     rejected.length && `\nDeleted by officers:\n${rejected.map((i) => `- [${i.kind}] ${i.title}`).join("\n")}`,
