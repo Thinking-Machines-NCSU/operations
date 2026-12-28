@@ -17,7 +17,9 @@ export async function logActivity(tx: Tx, actor: Actor, action: ActivityAction, 
 }
 
 const day = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "none");
-const hours = (i: ClubItem) => (i.startTime ? `${i.startTime}${i.endTime ? `–${i.endTime}` : ""}` : "all day");
+/** "17:30" → "5:30 pm" */
+const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}${t.slice(3) === "00" ? "" : `:${t.slice(3)}`} ${Number(t.slice(0, 2)) < 12 ? "am" : "pm"}`;
+const hours = (i: ClubItem) => (i.startTime ? `${clock(i.startTime)}${i.endTime ? `–${clock(i.endTime)}` : ""}` : "all day");
 
 /** The main thing that changed, and the rest in a few words. Null if nothing an officer would notice did. */
 export function describeChange(before: ClubItem, after: ClubItem): { action: ActivityAction; detail: string | null } | null {
