@@ -144,7 +144,7 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-label { display: block; margin: 0 4px 8px; font-size: 14px; color: var(--muted); }
 .today .week-label { font-weight: 600; color: var(--text); }
 .week-events { display: grid; gap: 6px; }
-.week-event { position: relative; display: grid; align-content: center; min-height: 44px; padding: 8px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; hyphens: auto; }
+.week-event { position: relative; display: grid; align-content: center; min-height: 44px; padding: 8px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 .week-event strong { font-weight: 600; }
 .week-none { margin: 10px 0 0; }
 .tasks { display: grid; gap: 8px; }
@@ -179,6 +179,10 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .tl-body details li { padding: 4px 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
+@container (max-width: 860px) {
+  .week-day { padding-inline: 4px; }
+  .week-event { padding-inline: 7px; font-size: 13px; }
+}
 @container (max-width: 860px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 700px) {
   .week { grid-template-columns: 1fr; gap: 8px; }
