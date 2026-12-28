@@ -1,7 +1,7 @@
 import { clubItems, type ClubItem, type Officer } from "@operations/core";
-import { and, asc, between, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, between, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import Link from "next/link";
-import { addDays, clock, clubToday, dayLabel, dueLabel } from "@/components/dates";
+import { addDays, clock, clubToday, dayLabel, dueLabel, longDay } from "@/components/dates";
 import { ItemSidebar } from "@/components/item-sidebar";
 import { ROLE_LABELS } from "@/components/roles";
 import { RowStatus } from "@/components/row-status";
@@ -29,7 +29,7 @@ function isMine(task: ClubItem, officer: Officer) {
   return task.role !== null && officer.roles.includes(task.role);
 }
 
-function Week({ events, open, today }: { events: ClubItem[]; open: ClubItem | undefined; today: string }) {
+function Week({ events, next, open, today }: { events: ClubItem[]; /** The first event after these days, if they have none. */ next: ClubItem | undefined; open: ClubItem | undefined; today: string }) {
   const days = Array.from({ length: DAYS_SHOWN }, (_, n) => addDays(today, n - 1));
   return (
     <section>
@@ -53,7 +53,9 @@ function Week({ events, open, today }: { events: ClubItem[]; open: ClubItem | un
           );
         })}
       </ol>
-      {events.length === 0 && <p className="muted week-none">Nothing on the calendar these days.</p>}
+      {events.length === 0 && (next
+        ? <p className="muted week-none">Next: <Link {...linkTo(next, open)}>{next.title}</Link>, {longDay(next.date!)}{next.startTime && `, ${clock(next.startTime)}`}</p>
+        : <p className="muted week-none">Nothing on the calendar yet.</p>)}
     </section>
   );
 }
@@ -82,6 +84,14 @@ function Tasks({ tasks, officer, open, today }: { tasks: ClubItem[]; officer: Of
   );
 }
 
+/** The first event after a day. */
+async function nextEvent(after: string) {
+  const [event] = await getDb().select().from(clubItems)
+    .where(and(eq(clubItems.kind, "event"), gt(clubItems.date, after), isNull(clubItems.runId), isNull(clubItems.deletedAt)))
+    .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`).limit(1);
+  return event;
+}
+
 /** An item opened from the timeline may be done, or outside the days shown. */
 async function findItem(id: string | undefined) {
   if (!id || !/^[0-9a-f-]{36}$/.test(id)) return undefined;
@@ -100,19 +110,22 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ i
   const officer = await requireOfficer();
   const { item: openId } = await searchParams;
   const today = clubToday();
+  const lastDay = addDays(today, DAYS_SHOWN - 2);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
   const [items, activity] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
       and(eq(clubItems.kind, "task"), eq(clubItems.done, false)),
-      and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), addDays(today, DAYS_SHOWN - 2))),
+      and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), lastDay)),
     )))
     .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt)), recentActivity({ limit: TIMELINE_ENTRIES })]);
+  const events = items.filter((i) => i.kind === "event");
+  const next = events.length ? undefined : await nextEvent(lastDay);
   const open = items.find((i) => i.id === openId) ?? (await findItem(openId));
   const sources = open ? await sourcesOf(open) : [];
   return (
     <>
       <main className="home">
-        <Week events={items.filter((i) => i.kind === "event")} open={open} today={today} />
+        <Week events={events} next={next} open={open} today={today} />
         <div className="home-columns">
           <Tasks tasks={items.filter((i) => i.kind === "task")} officer={officer} open={open} today={today} />
           <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
