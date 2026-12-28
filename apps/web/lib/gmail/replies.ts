@@ -1,6 +1,7 @@
 import "server-only";
-import { captures, replyDrafts, type Officer, type ReplyClick } from "@operations/core";
+import { captures, replyDrafts, type ActivityAction, type Officer, type ReplyClick } from "@operations/core";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { logActivity, type Tx } from "../activity";
 import { getDb } from "../db";
 import type { GmailAccount } from "./ingest";
 
@@ -16,39 +17,44 @@ const real = (id: string) => and(eq(replyDrafts.id, id), isNull(replyDrafts.runI
 const click = (officer: Officer, did: ReplyClick["did"]) =>
   sql`${replyDrafts.clicks} || ${JSON.stringify([{ at: new Date().toISOString(), officerId: officer.id, name: officer.name, did } satisfies ReplyClick])}::jsonb`;
 
+/** Runs an officer's click, and puts it on the timeline if it was in time. */
+const clicked = (id: string, officer: Officer, action: ActivityAction, run: (tx: Tx) => Promise<unknown[]>) =>
+  getDb().transaction(async (tx) => {
+    const won = (await run(tx)).length === 1;
+    if (won) await logActivity(tx, { kind: "officer", id: officer.id }, action, { replyId: id });
+    return won;
+  });
+
 // --- What officers do. Each returns false if someone else got there first. ----------------------
 
 export async function approveReply(id: string, officer: Officer, choice: { mode: "send" | "draft"; text: string; everyone: boolean }) {
   const text = choice.text.replace(/\r\n?/g, "\n").replace(/\u0000/g, "").trim();
   if (!text || text.length > MAX_REPLY) return false;
-  const rows = await getDb()
+  return clicked(id, officer, choice.mode === "send" ? "sent_reply" : "put_in_gmail", (tx) => tx
     .update(replyDrafts)
     .set({
       status: "approved", mode: choice.mode, text, cc: choice.everyone ? sql`${replyDrafts.others}` : [],
       approvedAt: new Date(), claimedAt: null, error: null, clicks: click(officer, choice.mode), updatedAt: new Date(),
     })
     .where(and(real(id), inArray(replyDrafts.status, ["draft", "failed"])))
-    .returning({ id: replyDrafts.id });
-  return rows.length === 1;
+    .returning({ id: replyDrafts.id }));
 }
 
 /** Takes an approval back, if the script hasn't picked it up yet. */
 export async function cancelReply(id: string, officer: Officer) {
-  const rows = await getDb()
+  return clicked(id, officer, "took_back_reply", (tx) => tx
     .update(replyDrafts)
     .set({ status: "draft", clicks: click(officer, "cancel"), updatedAt: new Date() })
     .where(and(real(id), eq(replyDrafts.status, "approved")))
-    .returning({ id: replyDrafts.id });
-  return rows.length === 1;
+    .returning({ id: replyDrafts.id }));
 }
 
 export async function discardReply(id: string, officer: Officer) {
-  const rows = await getDb()
+  return clicked(id, officer, "discarded_reply", (tx) => tx
     .update(replyDrafts)
     .set({ status: "discarded", clicks: click(officer, "discard"), updatedAt: new Date() })
     .where(and(real(id), inArray(replyDrafts.status, ["draft", "failed"])))
-    .returning({ id: replyDrafts.id });
-  return rows.length === 1;
+    .returning({ id: replyDrafts.id }));
 }
 
 /** After "check Gmail": the officer says whether it's there. */

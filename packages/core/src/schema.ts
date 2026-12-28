@@ -50,6 +50,8 @@ export const officers = pgTable(
     avatarUrl: text("avatar_url"),
     /** Can manage officers' roles and access in the app. */
     isAdmin: boolean("is_admin").notNull().default(false),
+    /** Up to when they've looked at the timeline; null if never. */
+    timelineSeenAt: timestamp("timeline_seen_at", { withTimezone: true }),
     /** Inactive officers keep their history but can't sign in or be assigned. */
     active: boolean("active").notNull().default(true),
     /** Last time GitHub team or Discord role membership was confirmed. Sessions older than this re-check. */
@@ -284,6 +286,11 @@ export const clubItems = pgTable(
     /** Which Google calendar an event is published to; null for only in the app. */
     calendar: text("calendar").$type<ClubCalendar>(),
     done: boolean("done").notNull().default(false),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    /** Officer who marked it done; null if the agent did. */
+    doneById: uuid("done_by_id").references(() => officers.id, { onDelete: "set null" }),
+    /** The agent's one-sentence reason for making it, with this owner and date. */
+    why: text("why"),
     /** Capture ids of the messages this item came from (every create/update appends). */
     sourceIds: uuid("source_ids").array().notNull().default(sql`'{}'::uuid[]`),
     /** Day batch that created it. */
@@ -493,6 +500,34 @@ export const syncState = pgTable("sync_state", {
   meta: jsonb("meta").$type<Record<string, unknown>>(),
 }).enableRLS();
 
+export const ACTIVITY_ACTIONS = [
+  "created", "changed", "done", "reopened", "deleted", "restored", "published",
+  "drafted_reply", "sent_reply", "put_in_gmail", "took_back_reply", "discarded_reply",
+] as const;
+export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
+
+/** Who did what to the club's own items and replies. Test runs aren't recorded. */
+export const clubActivity = pgTable(
+  "club_activity",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** google: a person edited the event in Google Calendar, which doesn't say who. */
+    actor: text("actor").$type<"agent" | "officer" | "google">().notNull(),
+    officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
+    action: text("action").$type<ActivityAction>().notNull(),
+    itemId: uuid("item_id").references(() => clubItems.id, { onDelete: "cascade" }),
+    replyId: uuid("reply_id").references(() => replyDrafts.id, { onDelete: "cascade" }),
+    detail: text("detail"),
+  },
+  (t) => [
+    index("club_activity_at_idx").on(t.at, t.id),
+    index("club_activity_item_idx").on(t.itemId, t.at),
+    check("club_activity_about_ck", sql`num_nonnulls(${t.itemId}, ${t.replyId}) = 1`),
+  ],
+).enableRLS();
+
+export type ClubActivity = typeof clubActivity.$inferSelect;
 export type ClubRole = (typeof CLUB_ROLES)[number];
 export type Officer = typeof officers.$inferSelect;
 export type NewOfficer = typeof officers.$inferInsert;

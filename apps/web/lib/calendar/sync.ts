@@ -1,6 +1,7 @@
 import "server-only";
 import { CLUB_CALENDARS, calendarEvents, captures, clubItems, syncState, type CalendarContent, type CalendarEvent, type ClubCalendar, type ClubItem } from "@operations/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { GOOGLE, saveChange, saveNew } from "../activity";
 import { getDb } from "../db";
 import { BadPayload, list, need, obj, opt } from "../drive/ingest";
 import { removeSecrets, tidy } from "../private";
@@ -105,7 +106,7 @@ async function readEvent(tx: Db, calendarId: string, calendar: ClubCalendar, e: 
     if (!row || row.link.gone) return;
     await tx.update(calendarEvents).set({ gone: true, deletedInGoogle: !row.item.deletedAt, ...(row.item.deletedAt ? {} : { change: "deleted", changedAt: now }) }).where(eq(calendarEvents.itemId, row.item.id));
     if (!row.item.deletedAt) {
-      await tx.update(clubItems).set({ deletedAt: now, updatedAt: now, notes: [row.item.notes, "Deleted in Google Calendar"].filter(Boolean).join("\n") }).where(eq(clubItems.id, row.item.id));
+      await saveChange(tx, GOOGLE, row.item, { deletedAt: now, notes: [row.item.notes, "Deleted in Google Calendar"].filter(Boolean).join("\n") });
     }
     return;
   }
@@ -123,7 +124,7 @@ async function readEvent(tx: Db, calendarId: string, calendar: ClubCalendar, e: 
     if (link.gone && !restored) return; // We deleted it, and this list was made just before.
     const change = [restored && "brought back", ...changed.map((k) => `${k}: ${link.content[k] ?? "none"} → ${content[k] ?? "none"}`)].filter(Boolean).join("; ");
     await tx.update(calendarEvents).set({ content, gone: false, deletedInGoogle: false, change, changedAt: now }).where(eq(calendarEvents.itemId, item.id));
-    await tx.update(clubItems).set({ ...Object.fromEntries(changed.map((k) => [column[k], content[k]])), ...(restored ? { deletedAt: null, calendar } : {}), updatedAt: now }).where(eq(clubItems.id, item.id));
+    await saveChange(tx, GOOGLE, item, { ...Object.fromEntries(changed.map((k) => [column[k], content[k]])), ...(restored ? { deletedAt: null, calendar } : {}) });
     return;
   }
 
@@ -135,7 +136,7 @@ async function readEvent(tx: Db, calendarId: string, calendar: ClubCalendar, e: 
     if (eventId === idFor(item)) content.notes = null;
     const byPerson = !link.gone || link.deletedInGoogle;
     await tx.update(calendarEvents).set({ calendarId, content, gone: false, deletedInGoogle: false, ...(byPerson ? { change: `moved to the ${calendar}' calendar`, changedAt: now } : {}) }).where(eq(calendarEvents.itemId, item.id));
-    if (byPerson) await tx.update(clubItems).set({ calendar, updatedAt: now, ...(link.deletedInGoogle ? { deletedAt: null } : {}) }).where(eq(clubItems.id, item.id));
+    if (byPerson) await saveChange(tx, GOOGLE, item, { calendar, ...(link.deletedInGoogle ? { deletedAt: null } : {}) });
     return;
   }
 
@@ -163,11 +164,11 @@ async function readEvent(tx: Db, calendarId: string, calendar: ClubCalendar, e: 
   }).onConflictDoNothing();
   const [capture] = await tx.select({ id: captures.id }).from(captures).where(and(eq(captures.source, "calendar"), eq(captures.externalRef, ref)));
   const [count] = await tx.select({ n: sql<number>`count(*)::int` }).from(clubItems).where(and(isNull(clubItems.runId), eq(clubItems.kind, "event")));
-  const [item] = await tx.insert(clubItems).values({
+  const item = await saveNew(tx, GOOGLE, {
     kind: "event", ref: `e${count!.n + 1}`, title: content.title, date: content.date, startTime: content.start, endTime: content.end,
     location: content.location, notes: content.notes, calendar, sourceIds: [capture!.id], createdInBatch: "Google Calendar",
-  }).returning({ id: clubItems.id });
-  await tx.insert(calendarEvents).values({ itemId: item!.id, calendarId, eventId, content, change: "added", changedAt: now });
+  });
+  await tx.insert(calendarEvents).values({ itemId: item.id, calendarId, eventId, content, change: "added", changedAt: now });
 }
 
 // --- App to Google -------------------------------------------------------------------------------

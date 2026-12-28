@@ -1,6 +1,7 @@
 import "server-only";
 import { calendarEvents, captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole, type ClubCalendar } from "@operations/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { AGENT, saveChange, saveNew } from "../activity";
 import { getDb } from "../db";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
@@ -17,6 +18,8 @@ const sources = {
 };
 const role = { type: "string", enum: [...CLUB_ROLES], description: "Officer role that owns it." };
 const eventRole = { type: "string", enum: [...CLUB_ROLES], description: "Officer role whose work it is, e.g. treasurer for a funding deadline. Leave out for whole-club events, such as general and officer meetings." };
+const why = { type: "string", description: "One short sentence for officers: why this exists, and why this owner and date, e.g. \"Zach asked for it on 9/2, and it's needed by Tuesday's meeting.\" No refs." };
+const whyChanged = { type: "string", description: "Only when the owner or date changes: the new reason, in one short sentence. No refs." };
 const date = { type: "string", description: "YYYY-MM-DD (Eastern time)." };
 const time = { type: "string", description: "HH:MM, 24-hour, Eastern time." };
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]): ToolDef => ({
@@ -36,8 +39,9 @@ export const TOOL_DEFS: ToolDef[] = [
     role,
     assignee: { type: "string", description: "Person's name if a specific officer owns it." },
     due_date: date,
+    why,
     sources,
-  }, ["title", "sources"]),
+  }, ["title", "why", "sources"]),
   fn("update_task", "Change an existing task: new details, new owner or date, or mark it done.", {
     ref: { type: "string", description: "Task ref, e.g. t3." },
     title: { type: "string" },
@@ -46,6 +50,7 @@ export const TOOL_DEFS: ToolDef[] = [
     assignee: { type: "string" },
     due_date: date,
     done: { type: "boolean" },
+    why: whyChanged,
     sources,
   }, ["ref", "sources"]),
   fn("create_event", "Add something happening at a specific date: a meeting, speaker, tabling, deadline.", {
@@ -57,8 +62,9 @@ export const TOOL_DEFS: ToolDef[] = [
     calendar,
     role: eventRole,
     notes: { type: "string" },
+    why,
     sources,
-  }, ["title", "date", "sources"]),
+  }, ["title", "date", "why", "sources"]),
   fn("update_event", "Change an existing event's details.", {
     ref: { type: "string", description: "Event ref, e.g. e2." },
     title: { type: "string" },
@@ -69,12 +75,14 @@ export const TOOL_DEFS: ToolDef[] = [
     calendar,
     role: eventRole,
     notes: { type: "string" },
+    why: whyChanged,
     sources,
   }, ["ref", "sources"]),
   fn("remember", "Save one lasting fact about the club that isn't a task or event (a decision, a contact, how something works).", {
     fact: { type: "string", description: "One fact that makes sense on its own months from now: full names, and the date if it could change." },
+    why: { type: "string", description: "One short sentence for officers: why this is worth remembering. No refs." },
     sources,
-  }, ["fact", "sources"]),
+  }, ["fact", "why", "sources"]),
   fn("update_memory", "Change a remembered fact when something new replaces or adds to it. Give the whole fact as it is now.", {
     ref: { type: "string", description: "Memory ref, e.g. f4." },
     fact: { type: "string" },
@@ -161,6 +169,8 @@ function dateArg(a: Args, key: string, required = false) {
   if (v && (!DATE_RE.test(v) || Number.isNaN(Date.parse(v)))) throw new ToolError(`${key} must be YYYY-MM-DD`);
   return v;
 }
+/** Shown to officers. Never worth refusing a call over. */
+const whyArg = (a: Args) => (typeof a.why === "string" && a.why.trim() ? a.why.trim().slice(0, 300) : undefined);
 function timeArg(a: Args, key: string) {
   const v = str(a, key);
   if (v && !TIME_RE.test(v)) throw new ToolError(`${key} must be HH:MM (24-hour)`);
@@ -291,6 +301,12 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     if (typeof allowed === "string") throw new ToolError(allowed);
     a = allowed;
   }
+  const change = (item: ClubItem, set: Partial<typeof clubItems.$inferInsert>, detail?: string) => db.transaction(async (tx) => {
+    // As it is now: an officer may have clicked something since the agent read it, and that wins.
+    const [current] = await tx.select().from(clubItems).where(eq(clubItems.id, item.id)).for("update");
+    if (!current || current.deletedAt || current.done !== item.done) throw new ToolError(`${item.ref} was just changed by an officer, so it was left alone`);
+    await saveChange(tx, AGENT, current, defined(set), detail);
+  });
   switch (name) {
     case "search": {
       const hits = await lookup(str(a, "query", true)!, ctx, 6);
@@ -301,62 +317,63 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       return readRef(str(a, "ref", true)!, ctx);
     case "create_task": {
       const ref = await nextRef(ctx, "task");
-      await db.insert(clubItems).values({
+      const values = {
         runId: ctx.runId, kind: "task", ref, title: str(a, "title", true)!, notes: str(a, "notes"), role: roleArg(a),
-        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
-      });
+        assignee: str(a, "assignee"), date: dateArg(a, "due_date"), why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+      } as const;
+      await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Created task ${ref}`;
     }
     case "update_task": {
       const item = await findItem(ctx, str(a, "ref", true), "task");
       const done = a.done === undefined ? undefined : Boolean(a.done);
-      await db.update(clubItems).set(defined({
+      await change(item, {
         title: str(a, "title"), notes: str(a, "notes"), role: roleArg(a), assignee: str(a, "assignee"),
-        date: dateArg(a, "due_date"), done, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      })).where(eq(clubItems.id, item.id));
+        date: dateArg(a, "due_date"), done, why: whyArg(a), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
+      });
       return `Updated task ${item.ref}`;
     }
     case "create_event": {
       const { on, said } = await calendarFor(a, ctx, dateArg(a, "date", true)!);
       const ref = await nextRef(ctx, "event");
-      await db.insert(clubItems).values({
+      const values = {
         runId: ctx.runId, kind: "event", ref, title: str(a, "title", true)!, date: dateArg(a, "date", true),
         startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"), location: str(a, "location"),
-        notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
-      });
+        notes: str(a, "notes"), role: roleArg(a), calendar: on, why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+      } as const;
+      await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Created event ${ref}${said}`;
     }
     case "update_event": {
       const item = await findItem(ctx, str(a, "ref", true), "event");
       const { on, said } = a.calendar && a.calendar !== item.calendar ? await calendarFor(a, ctx, dateArg(a, "date") ?? item.date ?? "") : { on: undefined, said: "" };
-      await db.update(clubItems).set(defined({
+      await change(item, {
         title: str(a, "title"), date: dateArg(a, "date"), startTime: timeArg(a, "start_time"), endTime: timeArg(a, "end_time"),
-        location: str(a, "location"), notes: str(a, "notes"), role: roleArg(a), calendar: on, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      })).where(eq(clubItems.id, item.id));
+        location: str(a, "location"), notes: str(a, "notes"), role: roleArg(a), calendar: on, why: whyArg(a), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
+      });
       return `Updated event ${item.ref}${said}`;
     }
     case "remember": {
       const ref = await nextRef(ctx, "memory");
-      await db.insert(clubItems).values({
-        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
-      });
+      const values = {
+        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, why: whyArg(a), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+      } as const;
+      await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Remembered ${ref}`;
     }
     case "update_memory": {
       const item = await findItem(ctx, str(a, "ref", true), "memory");
-      await db.update(clubItems).set({
-        title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      }).where(eq(clubItems.id, item.id));
+      await change(item, { title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)) });
       return `Updated memory ${item.ref}`;
     }
     case "delete_item": {
       const item = await findItem(ctx, str(a, "ref", true));
       const reason = str(a, "reason", true)!;
       if (item.calendar === "members" && (await madeInGoogle(item.id))) throw new ToolError("an officer put that on the members' calendar, so only an officer can delete it. Create a task to check it instead");
-      await db.update(clubItems).set({
+      await change(item, {
         deletedAt: now, notes: [item.notes, `Deleted by agent: ${reason}`].filter(Boolean).join("\n"),
-        sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)), updatedAt: now,
-      }).where(eq(clubItems.id, item.id));
+        sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)),
+      }, reason);
       return `Deleted ${item.ref}`;
     }
     case "draft_reply":
