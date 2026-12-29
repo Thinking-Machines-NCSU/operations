@@ -78,6 +78,13 @@
       "when": 1798510567071,
       "tag": "0010_personal_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798562470450,
+      "tag": "0011_github_events",
+      "breakpoints": true
     }
   ]
 }

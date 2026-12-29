@@ -142,7 +142,7 @@ export const taskActivity = pgTable(
 // Triage: captures in, suggested actions out
 // ---------------------------------------------------------------------------------------------
 
-export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive", "gmail", "calendar"] as const;
+export const CAPTURE_SOURCES = ["discord_channel", "manual", "google_drive", "gmail", "calendar", "github"] as const;
 export const CAPTURE_STATUSES = ["pending", "processing", "done", "failed"] as const;
 export const ACTION_TYPES = ["create_task", "update_task", "add_note", "ignore"] as const;
 export const ACTION_STATUSES = ["proposed", "applied", "rejected", "undone", "skipped"] as const;

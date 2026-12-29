@@ -1,6 +1,6 @@
 import "server-only";
 import { captures, clubBriefs, clubItems, driveEvents, driveFiles, driveSections, emails, officers, type Capture, type ClubItem, type ClubRole, type DriveFile } from "@operations/core";
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { recentActivity, type ActivityEntry } from "../activity";
 import { CLUB_HANDBOOK } from "../agent/handbook";
 import { excerpt, lookup, visibleFiles } from "../agent/lookup";
@@ -8,6 +8,7 @@ import { getDb } from "../db";
 import { CLUB_CHANNELS } from "../discord";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { changesOnly } from "../drive/text";
+import { GITHUB_CHANNEL } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { removeSecrets } from "../private";
 import { captureWithContext } from "../sources";
@@ -17,7 +18,7 @@ import { captureWithContext } from "../sources";
 
 /** Where notes that officers give their agents are kept, among the club's messages. */
 export const NOTES_CHANNEL = "notes";
-const CHANNELS = [...Object.keys(CLUB_CHANNELS), DRIVE_CHANNEL, GMAIL_CHANNEL, NOTES_CHANNEL];
+const CHANNELS = [...Object.keys(CLUB_CHANNELS), DRIVE_CHANNEL, GMAIL_CHANNEL, GITHUB_CHANNEL, NOTES_CHANNEL];
 const PAGE_CHARS = 30_000;
 const TZ = "America/New_York";
 
@@ -238,6 +239,19 @@ export async function driveChanges(o: { since: string; until?: string; person?: 
     `# What changed, newest first\n${changes.join("\n\n") || "(no text changes saved for this time)"}${shown < texts.length || texts.length === 60 ? "\nThere's more. Ask for a shorter time or one doc." : ""}`,
     `Google doesn't always say who made an edit: names come from each file's owner and last editor. ${sync?.at ? `Drive activity is saved up to ${when(sync.at)}.` : ""}`,
   ].join("\n\n");
+}
+
+/** Commits, pull requests, issues and releases in the club's GitHub, newest first. */
+export async function githubActivity(o: { since?: string; until?: string; repo?: string; person?: string }) {
+  const rows = await getDb().select().from(captures).where(and(
+    eq(captures.source, "github"), o.since ? sql`${captures.postedAt} >= ${startOf(o.since)}` : undefined, o.until ? sql`${captures.postedAt} < ${startOf(o.until, 1)}` : undefined,
+    o.repo ? ilike(captures.context, like(o.repo)) : undefined, o.person ? or(ilike(captures.author, like(o.person)), ilike(captures.text, like(o.person))) : undefined,
+  )).orderBy(desc(captures.postedAt)).limit(61);
+  if (!rows.length) {
+    const [first] = await getDb().select({ at: min(captures.postedAt) }).from(captures).where(eq(captures.source, "github"));
+    return first?.at ? `Nothing found. GitHub activity is saved from ${when(first.at)} on.` : "Nothing saved from GitHub yet. Only what happens after it was connected is saved.";
+  }
+  return lines([rows.slice(0, 60).map((c) => `${describeMessage(c, new Set())}${c.url ? `\n  ${c.url}` : ""}`).join("\n\n"), rows.length > 60 && "\nThere's more. Ask for a shorter time or one repo."]);
 }
 
 export async function listItems(o: { kind: ClubItem["kind"]; status: "open" | "done" | "all"; role?: ClubRole; person?: string; from?: string; to?: string }) {

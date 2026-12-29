@@ -38,7 +38,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
   return (
     <main className="login">
       <h1>Connect {name}?</h1>
-      <p>It can read the club&apos;s Drive, messages, emails, tasks and calendar, and change tasks, events and notes as {officer.name} + {name}. It can&apos;t send email.</p>
+      <p>It can read the club&apos;s Drive, messages, emails, GitHub activity, tasks and calendar, and change tasks, events and notes as {officer.name} + {name}. It can&apos;t send email.</p>
       <p>Access goes to <strong>{destination(data.redirect_uri)}</strong>. Only continue if you started this.</p>
       <form className="consent">
         <input type="hidden" name="authorization_id" value={id} />

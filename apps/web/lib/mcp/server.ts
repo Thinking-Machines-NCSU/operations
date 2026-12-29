@@ -5,14 +5,14 @@ import { z } from "zod";
 import { appUrl } from "../origin";
 import { spendingReport } from "../openrouter";
 import type { AgentSession } from "./auth";
-import { activity, driveChanges, listFiles, listItems, overview, read, search, ToolError } from "./read";
+import { activity, driveChanges, githubActivity, listFiles, listItems, overview, read, search, ToolError } from "./read";
 import { create, update } from "./write";
 
 const INSTRUCTIONS = `This is the shared memory and task list of Thinking Machines, the AI club at NC State. The person you're helping is one of its officers.
 
 Finding things out
 - For anything about the club, look here before the web. Start with club_overview, then search and read. For university rules or anything not found here, use the web, and say which part came from where.
-- The club's research, slides and news are written in Google Drive, so Drive is the best sign of progress. To judge how far along something is, read the docs themselves and what changed lately, not just the task list, and compare with the plan and its dates. Say what you based it on.
+- The club's research, slides and news are written in Google Drive, so Drive is the best sign of progress. For code, use github_activity too. To judge how far along something is, read the docs themselves and what changed lately, not just the task list, and compare with the plan and its dates. Say what you based it on.
 - search matches words, not meaning. Try a few different words before saying something isn't there.
 - "Who did this?": read the item for its history, or use drive_changes for docs.
 
@@ -60,7 +60,7 @@ export function createClubServer(session: AgentSession | null) {
   const reads = { readOnlyHint: true, openWorldHint: false }, adds = { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, removes = { ...adds, destructiveHint: true };
 
   server.registerTool("club_overview", { title: "Club overview", description: "Start here: today's date, the officers, what the club is working on, open tasks, upcoming events, the newest Drive files and the handbook.", annotations: reads }, () => run(() => overview()));
-  server.registerTool("search", { title: "Search the club", description: "Searches Drive docs, Discord, email, officers' notes, tasks, events and memories by words. Specific words and names work best.", inputSchema: { query: z.string().trim().min(1).max(300) }, annotations: reads }, (a) => run(() => search(a.query)));
+  server.registerTool("search", { title: "Search the club", description: "Searches Drive docs, Discord, email, GitHub activity, officers' notes, tasks, events and memories by words. Specific words and names work best.", inputSchema: { query: z.string().trim().min(1).max(300) }, annotations: reads }, (a) => run(() => search(a.query)));
   server.registerTool("read", {
     title: "Read in full", description: "Reads one thing in full by its id: a whole Drive doc (<doc id>), one part of it (<doc id>#3), a message with the conversation around it (msg_...), or a task, event or memory with its history and sources (t3, e2, f4).",
     inputSchema: { id: z.string().trim().min(1).max(200), page: z.number().int().min(1).default(1).describe("For long docs.") }, annotations: reads,
@@ -73,6 +73,10 @@ export function createClubServer(session: AgentSession | null) {
     title: "Drive changes", description: "What was worked on in Drive during some days: which files, by whom, and what changed in the text. The best way to see progress.",
     inputSchema: { since: day, until: day.optional().describe("Last day to include, YYYY-MM-DD."), person: short.optional(), doc: z.string().max(200).optional().describe("Only this doc id.") }, annotations: reads,
   }, (a) => run(() => driveChanges(a)));
+  server.registerTool("github_activity", {
+    title: "GitHub activity", description: "What happened in the club's GitHub projects: commits, pull requests, issues and releases, with who did them. Shows progress on code; the code itself isn't here.",
+    inputSchema: { since: day.optional(), until: day.optional().describe("Last day to include, YYYY-MM-DD."), repo: short.optional().describe("Part of the repo's name."), person: short.optional() }, annotations: reads,
+  }, (a) => run(() => githubActivity(a)));
   server.registerTool("list_items", {
     title: "List tasks, events or memories", description: "Lists the club's tasks, events or memories. Dates are due dates for tasks.",
     inputSchema: { kind: z.enum(["task", "event", "memory"]), status: z.enum(["open", "done", "all"]).default("open").describe("Tasks only."), role: role.optional(), person: short.optional().describe("Who it's assigned to."), from: day.optional(), to: day.optional() }, annotations: reads,

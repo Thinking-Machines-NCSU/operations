@@ -7,6 +7,7 @@ import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
 import { changesOnly } from "../drive/text";
+import { GITHUB_CHANNEL } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { briefMessages, trimBrief } from "./brief";
 import { CLUB_HANDBOOK } from "./handbook";
@@ -16,7 +17,7 @@ import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quo
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
 /** Everything a run can replay: the Discord channels, changes to the club's Drive folder, and the club's email. */
-export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive", [GMAIL_CHANNEL]: "Email" };
+export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive", [GMAIL_CHANNEL]: "Email", [GITHUB_CHANNEL]: "GitHub" };
 
 const TZ = "America/New_York";
 /** Messages posted within this long of a batch's first message are handled together, as they would be live. */
@@ -62,6 +63,10 @@ Look things up when you're unsure. Fix what you're confident about and leave the
 const OUT_OF_ROOM = "You ran out of room while thinking. Make the tool calls you had decided on now, without thinking further; only a tool call changes anything. If there were none, reply \"nothing\".";
 
 const OUTSIDE_REVIEW = `The day is over. These are the emails from outside the club that came in today, once more. You already handled them. Check that nothing in them was missed, and that the items made from them say what the emails say. You can only add items and notes here. If nothing was missed, change nothing.`;
+
+const GITHUB_RULES = `
+
+You also get what happens in the club's GitHub: pushed commits, pull requests, issues and releases. It shows work getting done, so use it to finish or update items that already exist. An issue someone is assigned to can be a task. Most pushes need nothing.`;
 
 const SYSTEM_PROMPT = `You are the operations agent for Thinking Machines, the AI club at NC State. You keep the club organized so officers can focus on ideas and their normal work.
 
@@ -404,7 +409,7 @@ export async function executeTestRun(runId: string) {
     const team = await officerList();
     const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
     const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS, ...(hasMail ? MAIL_TOOL_DEFS : [])];
-    const rules = hasMail ? SYSTEM_PROMPT + MAIL_RULES : SYSTEM_PROMPT;
+    const rules = SYSTEM_PROMPT + (hasMail ? MAIL_RULES : "") + (run.channelIds.includes(GITHUB_CHANNEL) ? GITHUB_RULES : "");
 
     /** One paid call: checks the run is still going and under its limit first, and adds up the cost. Null if stopped. */
     const callModel = async (batch: string, messages: ChatMessage[], tools: ToolDef[], options?: { think: boolean }): Promise<ChatResult | null> => {
