@@ -59,6 +59,7 @@ export async function saveChange(tx: Tx, actor: Actor, item: ClubItem, set: Item
   const [after] = await tx.update(clubItems).set({ ...withDone(item, set, actor, now), updatedAt: now }).where(eq(clubItems.id, item.id)).returning();
   const change = after && !after.runId ? describeChange(item, after) : null;
   if (change) await logActivity(tx, actor, change.action, { itemId: item.id }, detail ?? change.detail);
+  return after;
 }
 
 /** Adds an item and records it, unless it's a test run's. */
@@ -68,12 +69,12 @@ export async function saveNew(tx: Tx, actor: Actor, values: typeof clubItems.$in
   return item!;
 }
 
-/** An officer's click on one of the club's own items. `change` sees it as it is now; null means there's nothing to do. */
+/** An officer's click on one of the club's own items. `change` sees it as it is now; null means there's nothing to do. Returns the item after the change. */
 export async function officerChange(id: string, officer: Officer, change: (item: ClubItem) => ItemChange | null) {
-  await getDb().transaction(async (tx) => {
+  return getDb().transaction(async (tx) => {
     const [item] = await tx.select().from(clubItems).where(and(eq(clubItems.id, id), isNull(clubItems.runId))).for("update");
     const set = item && change(item);
-    if (set) await saveChange(tx, { kind: "officer", id: officer.id }, item, set);
+    return set ? saveChange(tx, { kind: "officer", id: officer.id }, item, set) : undefined;
   });
 }
 
