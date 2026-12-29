@@ -38,15 +38,14 @@ export async function loadEmails(msgs: Capture[]) {
 export const isOutside = (all: Mail["emails"], c: Pick<Capture, "id" | "source" | "context">) => (c.source === "gmail" ? (all.get(c.id)?.outside ?? true) : isUnknownOnGitHub(c));
 
 /**
- * When a batch has outside mail or GitHub posts, handles those sources on their own after the rest, so Discord and Drive
- * news from the same minutes isn't limited. Each source stays together: a live run marks how far it got in each channel.
+ * When a batch has outside mail, handles its email on its own after the rest, so Discord and Drive news from the same
+ * minutes isn't limited. The batch's email stays together: a live run marks how far it got in each channel.
  */
 export function separateOutsideMail<T extends { key: string; refs: MessageRef[] }>(batches: T[], all: Mail["emails"]): T[] {
   return batches.flatMap((b) => {
-    const sources = new Set(b.refs.filter((r) => isOutside(all, r.capture)).map((r) => r.capture.source));
-    const apart = b.refs.filter((r) => sources.has(r.capture.source));
-    if (!apart.length || apart.length === b.refs.length) return [b];
-    return [{ ...b, refs: b.refs.filter((r) => !apart.includes(r)) }, { ...b, key: `${b.key}, ${[...sources].map((s) => (s === "gmail" ? "email" : "GitHub")).join(" and ")}`, refs: apart }];
+    const email = b.refs.filter((r) => r.capture.source === "gmail");
+    if (email.length === b.refs.length || !email.some((r) => isOutside(all, r.capture))) return [b];
+    return [{ ...b, refs: b.refs.filter((r) => !email.includes(r)) }, { ...b, key: `${b.key}, email`, refs: email }];
   });
 }
 

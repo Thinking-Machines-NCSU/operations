@@ -3,7 +3,7 @@ import { captures, clubBriefs, clubItems, driveEvents, driveFiles, driveSections
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { recentActivity, type ActivityEntry } from "../activity";
 import { CLUB_HANDBOOK } from "../agent/handbook";
-import { excerpt, lookup, visibleFiles } from "../agent/lookup";
+import { excerpt, lookupLoosely, visibleFiles } from "../agent/lookup";
 import { getDb } from "../db";
 import { CLUB_CHANNELS } from "../discord";
 import { DRIVE_CHANNEL } from "../drive/ingest";
@@ -93,7 +93,7 @@ export async function overview() {
 }
 
 export async function search(query: string) {
-  const hits = await lookup(query, { runId: null, channelIds: CHANNELS, since: new Date(0), at: new Date() }, 15);
+  const hits = await lookupLoosely(query, { runId: null, channelIds: CHANNELS, since: new Date(0), at: new Date() }, 15);
   if (!hits.length) return "Nothing found. It matches words, not meaning, so try other words for the same thing.";
   const ids = hits.flatMap((h) => (h.kind === "message" ? [h.captureId] : []));
   const messages = ids.length ? await getDb().select().from(captures).where(inArray(captures.id, ids)) : [];

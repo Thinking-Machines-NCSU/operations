@@ -5,7 +5,7 @@ import { AGENT, saveChange, saveNew } from "../activity";
 import { getDb } from "../db";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
-import { excerpt, lookup, ownedBy, type Capture, type Hit } from "./lookup";
+import { excerpt, lookupLoosely, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
 
@@ -89,7 +89,7 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 export const LOOKUP_TOOL_DEFS: ToolDef[] = [
-  fn("search", "Search everything the club has: Drive docs, past Discord messages, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
+  fn("search", "Search everything the club has: Drive docs, past messages, GitHub activity, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
     query: { type: "string", description: "A few specific words, e.g. \"midtraining slides\". Names and topics work best." },
   }, ["query"]),
   fn("read", "Read one thing in full by its ref: a doc section (d3), a message with the conversation around it (m41), or an item with its sources (t2).", {
@@ -178,11 +178,13 @@ async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one ref");
   const found = refs.map((r) => {
     const ref = typeof r === "string" ? r.trim() : "";
-    const source = ctx.timeline.find((m) => m.ref === ref)?.capture.id ?? ctx.docs.get(ref);
+    const source = ctx.timeline.find((m) => m.ref === ref)?.capture ?? ctx.docs.get(ref);
     if (!source) throw new ToolError(`unknown source ref ${JSON.stringify(r)}`);
     return source;
   });
-  return Promise.all(found.map((s) => (typeof s === "string" ? s : citeSection(s))));
+  // For now, code work is only background: a push doesn't say whether something is finished or needs doing.
+  if (found.every((s) => "source" in s && s.source === "github")) throw new ToolError("GitHub activity alone can't add or change anything. Leave it, unless a message or doc says so too");
+  return Promise.all(found.map((s) => ("source" in s ? s.id : citeSection(s))));
 }
 
 async function findItem(ctx: ToolContext, ref: string | undefined, kind?: ClubItem["kind"]) {
@@ -300,7 +302,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
   });
   switch (name) {
     case "search": {
-      const hits = await lookup(str(a, "query", true)!, ctx, 6);
+      const hits = await lookupLoosely(str(a, "query", true)!, ctx, 6);
       markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
       return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n") || "Nothing found";
     }

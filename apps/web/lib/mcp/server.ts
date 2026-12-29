@@ -74,7 +74,7 @@ export function createClubServer(session: AgentSession | null) {
     inputSchema: { since: day, until: day.optional().describe("Last day to include, YYYY-MM-DD."), person: short.optional(), doc: z.string().max(200).optional().describe("Only this doc id.") }, annotations: reads,
   }, (a) => run(() => driveChanges(a)));
   server.registerTool("github_activity", {
-    title: "GitHub activity", description: "What happened in the club's GitHub projects: commits, pull requests, issues and releases, with who did them. Shows progress on code; the code itself isn't here.",
+    title: "GitHub activity", description: "What happened in the club's GitHub projects: commits, pull requests, issues and releases, with who did them. Includes nightly summaries of what changed, written by the club's agent from the code. The code itself isn't here: open the link on GitHub for that.",
     inputSchema: { since: day.optional(), until: day.optional().describe("Last day to include, YYYY-MM-DD."), repo: short.optional().describe("Part of the repo's name."), person: short.optional() }, annotations: reads,
   }, (a) => run(() => githubActivity(a)));
   server.registerTool("list_items", {

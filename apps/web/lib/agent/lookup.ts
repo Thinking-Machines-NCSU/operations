@@ -1,6 +1,6 @@
 import "server-only";
 import { captures, clubBriefs, clubItems, driveFiles, driveSections, type Capture, type ClubItem } from "@operations/core";
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getDb } from "../db";
 import type { DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
@@ -24,33 +24,72 @@ export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\u
 const searchableFile = and(isNull(driveFiles.removedAt), sql`${driveFiles.name} not ilike '%(responses)%'`);
 export const visibleFiles = (at: Date) => and(searchableFile, lte(driveFiles.createdTime, at));
 
-/**
- * The best matches for some text across docs, messages and items, as of `at`. Rare words count the most,
- * so "Lars" or "midtraining" outweighs "slides"; a word in a title counts double.
- */
-export async function lookup(text: string, scope: { runId: string | null; channelIds: string[]; since: Date; at: Date }, limit: number): Promise<Hit[]> {
-  const db = getDb();
+type Scope = { runId: string | null; channelIds: string[]; since: Date; at: Date };
+
+/** File and repo names as words too: "kv_cacheDemo.ipynb" → "kv cache Demo ipynb". Postgres takes the whole name for one word. */
+const nameWords = (name: SQL | AnyColumn) => sql`regexp_replace(regexp_replace(${name}, ${"([a-z0-9])([A-Z])"}::text, ${"\\1 \\2"}::text, 'g'), ${"[_./-]+"}::text, ' ', 'g')`;
+
+/** Everything that can be searched, each with the words of its title and its text. */
+function corpus(scope: Scope) {
+  const repo = sql`split_part(split_part(${captures.context}, ' ·', 1), ',', 1)`;
   const channels = sql.join(scope.channelIds.map((c) => sql`${c}`), sql`, `);
-  const at = sql`${scope.at.toISOString()}::timestamptz`;
-  const rows = (await db.execute(sql`
-    with corpus as materialized (
+  return sql`
       select 'doc' as kind, ${driveSections.id} as id, md5(${driveSections.text}) as same, length(${driveSections.text}) as len,
-        to_tsvector('english', ${driveFiles.name} || ' ' || ${driveSections.heading}) as title, ${driveSections.search} as body
+        to_tsvector('english', ${driveFiles.name} || ' ' || ${nameWords(driveFiles.name)} || ' ' || ${driveSections.heading}) as title, ${driveSections.search} as body
       from ${driveSections} join ${driveFiles} on ${driveFiles.id} = ${driveSections.fileId}
       where ${visibleFiles(scope.at)}
       union all
       select 'message', ${captures.id}, ${captures.id}::text, length(${captures.text}),
-        case when ${captures.source} = 'gmail' then to_tsvector('english', ${captures.context} || ' ' || ${captures.author}) else ''::tsvector end,
-        to_tsvector('english', ${captures.text})
+        case ${captures.source} when 'gmail' then to_tsvector('english', ${captures.context} || ' ' || ${captures.author})
+          when 'github' then to_tsvector('english', ${repo} || ' ' || ${nameWords(repo)} || ' ' || coalesce(${captures.author}, '')) else ''::tsvector end,
+        case ${captures.source} when 'github' then to_tsvector('english', ${captures.text} || ' ' || ${nameWords(captures.text)}) else to_tsvector('english', ${captures.text}) end
       from ${captures}
-      where ${captures.channelId} in (${channels}) and ${captures.postedAt} < ${at} and ${captures.postedAt} >= ${scope.since.toISOString()}::timestamptz
+      where ${captures.channelId} in (${channels}) and ${captures.postedAt} < ${scope.at.toISOString()}::timestamptz and ${captures.postedAt} >= ${scope.since.toISOString()}::timestamptz
       union all
       select 'item', ${clubItems.id}, ${clubItems.id}::text, length(${clubItems.title}), to_tsvector('english', ${clubItems.title}),
         to_tsvector('english', coalesce(${clubItems.notes}, '') || ' ' || coalesce(${clubItems.assignee}, ''))
       from ${clubItems}
-      where ${ownedBy(scope.runId)} and ${clubItems.deletedAt} is null
+      where ${ownedBy(scope.runId)} and ${clubItems.deletedAt} is null`;
+}
+
+/** Letters to change, add, drop or swap to get from one word to the other. */
+function typos(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i && j ? 0 : i + j)));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+  }
+  return d[a.length]![b.length]!;
+}
+
+/** "KV", "AI" and "ML" matter in a search. */
+const SHORTEST = 2;
+
+/** For a search someone typed: a word nothing mentions also looks for words that start with it, or that it's a typo of. */
+export async function lookupLoosely(text: string, scope: Scope, limit: number) {
+  const near = (await getDb().execute(sql`
+    with corpus as materialized (${corpus(scope)}),
+    known as materialized (select distinct w from corpus, unnest(tsvector_to_array(title || body)) w),
+    asked as (select lexeme from unnest(to_tsvector('english', ${text})) where length(lexeme) >= ${SHORTEST}::int and lexeme not in (select w from known))
+    select lexeme as word, w as other from asked join known on starts_with(w, lexeme) or (length(w) > 4 and starts_with(lexeme, w))
+      or (length(lexeme) > 3 and lexeme !~ '[0-9]' and w !~ '[0-9]' and left(w, 1) = left(lexeme, 1) and abs(length(w) - length(lexeme)) <= 2)
+  `)) as unknown as { word: string; other: string }[];
+  const extra = [...new Set(near.map((n) => n.word))].flatMap((word) => near.filter((n) => n.word === word)
+    .map(({ other }) => ({ other, off: other.startsWith(word) || word.startsWith(other) ? 0 : typos(word, other) }))
+    .filter(({ off }) => off <= (word.length < 7 ? 1 : 2)).sort((a, b) => a.off - b.off || a.other.length - b.other.length).slice(0, 4).map((o) => o.other));
+  return lookup([text, ...extra].join(" "), scope, limit, SHORTEST);
+}
+
+/**
+ * The best matches for some text across docs, messages and items, as of `at`. Rare words count the most,
+ * so "Lars" or "midtraining" outweighs "slides"; a word in a title counts double.
+ */
+export async function lookup(text: string, scope: Scope, limit: number, shortest = 3): Promise<Hit[]> {
+  const db = getDb();
+  const rows = (await db.execute(sql`
+    with corpus as materialized (${corpus(scope)}
     ),
-    words as (select lexeme, quote_literal(lexeme)::tsquery as q from unnest(to_tsvector('english', ${text})) where length(lexeme) > 2),
+    words as (select lexeme, quote_literal(lexeme)::tsquery as q from unnest(to_tsvector('english', ${text})) where length(lexeme) >= ${shortest}::int),
     matches as (
       select c.kind, c.id, c.same, c.len, w.lexeme, c.title @@ w.q as in_title
       from corpus c join words w on c.body @@ w.q or c.title @@ w.q
