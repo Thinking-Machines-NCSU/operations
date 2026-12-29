@@ -86,15 +86,41 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .main-nav a:hover, .main-nav a[aria-current] { color: var(--text); }
 .main-nav a[aria-current] { font-weight: 600; }
 .count { font-size: 13px; font-weight: 600; line-height: 20px; padding: 0 7px; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
-.account { position: relative; justify-self: end; }
-.account summary { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); font-weight: 600; cursor: pointer; list-style: none; }
-.account summary::-webkit-details-marker { display: none; }
-.account-menu { position: absolute; right: 0; top: 48px; min-width: 190px; padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
-.account-menu > div { padding: 6px 10px; }
-.account-menu a, .account-menu button { display: block; width: 100%; padding: 10px; border: 0; border-radius: 10px; text-align: left; color: var(--text); text-decoration: none; }
-.account-menu a:hover { background: var(--raised); }
+.header-end { justify-self: end; display: flex; align-items: center; gap: 10px; }
+.menu { position: relative; }
+.menu summary { cursor: pointer; list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.account summary { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); font-weight: 600; }
+.menu-card { position: absolute; right: 0; top: 48px; min-width: 190px; padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.account .menu-card > div { padding: 6px 10px; }
+.account .menu-card a, .account .menu-card button { display: block; box-sizing: border-box; width: 100%; padding: 10px; border: 0; border-radius: 10px; text-align: left; color: var(--text); text-decoration: none; }
+.account .menu-card a:hover { background: var(--raised); }
+
+/* What's left to pay for the agent: a card on Home, and in the bar everywhere else. */
+.balance { display: grid; gap: 10px; padding: 16px; border-radius: 16px; background: var(--surface); }
+.home .balance h2 { margin: 0; }
+.balance p { margin: 0; font-size: 14px; }
+.balance-left strong { margin-right: 8px; font: 600 28px/1.1 var(--font-heading), system-ui, sans-serif; }
+.balance p.balance-left { font-size: 16px; color: var(--muted); }
+.balance-left strong { color: var(--text); }
+.low .balance-left strong { color: var(--danger); }
+.balance-bar { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.balance-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--muted); }
+.low .balance-bar > span { background: var(--danger); }
+.add-credits { display: grid; place-items: center; min-height: 44px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+.add-credits:hover { filter: brightness(1.06); }
+.balance-menu summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 500; color: var(--muted); }
+.balance-menu summary:hover, .balance-menu[open] summary { background: var(--panel); }
+.balance-menu.low summary { background: #3f2927; font-weight: 600; color: var(--danger); }
+.balance-menu .menu-card { display: grid; gap: 12px; box-sizing: border-box; width: 280px; padding: 16px; }
+.balance-menu p { margin: 0; }
+.balance-menu dl { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 0; font-size: 15px; }
+.balance-menu dt { color: var(--muted); }
+.balance-menu dd { margin: 0; text-align: right; }
 @container (max-width: 640px) {
   .site-header-row { grid-template-columns: 1fr auto; padding: 8px 16px 0; }
+  /* Lined up with the edge of the page, past the initial. */
+  .balance-menu .menu-card { right: -50px; }
   .main-nav { grid-row: 2; grid-column: 1 / -1; gap: clamp(14px, 6cqw, 26px); }
 }
 
@@ -109,11 +135,21 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .role { display: inline-block; padding: 5px 10px; border-radius: 10px; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: center; }
 
 /* Home */
-main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px; container-type: inline-size; }
+main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px; container: home / inline-size; }
 .home h1, .home h2 { font-size: 20px; margin: 0 0 12px; }
 .week, .tasks, .sources, .timeline ol, .timeline ul { list-style: none; margin: 0; padding: 0; }
-.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.week-day { min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #262120; }
+.week-head { display: flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 8px; }
+/* Wide enough for most dates, so the arrows stay put while the title changes. */
+.week-head h1 { min-width: 132px; margin: 0; }
+.week-head button { padding: 0; border: 0; cursor: pointer; }
+.week-head button:disabled { opacity: 0.4; cursor: default; }
+/* The row of days runs past both margins and fades out there. --past is how far. The 8px is for a scrollbar. */
+.week-scroll { --days: 7; --past: clamp(32px, (100vw - var(--pushed, 0px) - 1176px) / 2 - 8px, 120px); margin: -4px calc(-1 * var(--past)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; container-type: inline-size; scroll-snap-type: x proximity; scroll-padding-inline: var(--past); mask: linear-gradient(90deg, transparent, #000 var(--past), #000 calc(100% - var(--past)), transparent); }
+.week-scroll:focus-visible { outline-offset: -2px; }
+.week { --day: calc((100cqw - 2 * var(--past) - (var(--days) - 1) * 6px) / var(--days)); display: flex; gap: 6px; width: max-content; }
+.week-scroll > .week { padding: 4px var(--past); }
+.week-day, .week-next { flex: none; box-sizing: border-box; width: var(--day); min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #262120; }
+.week-day { scroll-snap-align: start; }
 .week-day.today { background: var(--raised); }
 .week-label { display: block; margin: 0 4px 8px; font-size: 14px; color: var(--muted); }
 .today .week-label { font-weight: 600; color: var(--text); }
@@ -121,10 +157,13 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-event { position: relative; display: grid; align-content: center; min-height: 44px; padding: 8px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 .week-event strong { font-weight: 600; }
 .week-none { margin: 10px 0 0; }
-/* The next event, after a break. Only this card makes room for the dots, so the days keep their size. */
-.week-ahead { position: relative; margin-left: 26px; padding: 9px 6px; border: 1px solid var(--line); background: none; }
-.week-skip { position: absolute; right: calc(100% + 7px); top: 56px; color: var(--edge); }
-.week-quiet, .week-wait { display: none; }
+.week-skip { flex: none; display: grid; place-items: center; width: 26px; color: var(--edge); }
+.week-next { padding: 9px 6px; border: 1px solid var(--line); background: none; }
+/* While the days in view are empty, it stays at the right and runs off the page. */
+.week-scroll > .has-next { padding-right: 0; }
+.has-next .week-next { position: sticky; right: 0; z-index: 1; width: calc(var(--day) + var(--past)); padding-right: 0; border-right: 0; border-radius: 16px 0 0 16px; background: linear-gradient(90deg, #332b29, var(--bg)); box-shadow: -14px 0 18px var(--bg); }
+.has-next .week-next .week-event { padding-right: var(--past); border-radius: 12px 0 0 12px; }
+.has-next .week-next .week-event:not([class*="role-"]) { background: linear-gradient(90deg, #5a4e49, #5a4e4933); }
 .tasks { display: grid; gap: 8px; }
 .task { position: relative; display: grid; grid-template: "role title due" auto "role who due" auto / 98px minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 14px; min-height: 66px; padding: 12px 16px 12px 13px; border-radius: 16px; background: var(--surface); color: var(--text); text-decoration: none; }
 .task.mine { background: var(--mine); }
@@ -136,10 +175,11 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .task-due.now { font-weight: 600; color: var(--accent); }
 .task:hover, .week-event:hover { filter: brightness(1.12); }
 .task[aria-current], .week-event[aria-current] { box-shadow: inset 0 0 0 2px var(--accent); }
-/* Beside the "This week" title. */
-.home > section:first-child, .balance { grid-area: 1 / 1; }
-.balance { justify-self: end; align-self: start; margin: 3px 0 0; }
-.home-columns { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: start; }
+.home-columns { display: grid; grid-template: auto 1fr / minmax(0, 1fr) 300px; gap: 0 32px; align-items: start; }
+.home-columns > * { grid-column: 1; }
+.home-columns > :nth-last-child(2) { grid-row: 1 / 3; }
+.home-columns > .balance { grid-area: 1 / 2; margin-bottom: 28px; }
+.home-columns > .timeline { grid-area: 2 / 2; }
 
 /* Timeline */
 .timeline h2 { display: flex; align-items: center; gap: 10px; }
@@ -161,29 +201,29 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .tl-body details li { padding: 4px 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
-@container (max-width: 860px) {
+@container home (max-width: 860px) {
   .week-day { padding-inline: 4px; }
-  .week-event { padding-inline: 7px; font-size: 13px; }
-  .week-ahead { padding-inline: 3px; }
+  .week-next { padding-left: 3px; }
+  .week-event { padding-left: 7px; font-size: 13px; }
 }
-@container (max-width: 860px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
-@container (max-width: 700px) {
-  .week { grid-template-columns: 1fr; gap: 8px; }
-  .week-day { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; min-height: 0; padding: 0; background: none; }
-  .week-day.today { background: none; }
-  .week-day.empty { display: none; }
-  .week-ahead { margin: 0; border: 0; border-radius: 0; gap: 8px 0; }
-  .week-skip, .week-next { display: none; }
-  .week-quiet, .week-wait { grid-column: 1 / -1; margin: 0; font-size: 15px; }
-  .week-quiet { display: block; }
-  .week-wait { display: flex; justify-content: space-between; margin-top: 12px; }
-  .week-wait strong { font-weight: 600; }
-  .week-label { margin: 0; font-size: 15px; }
+@container home (max-width: 860px) {
+  .home-columns { display: grid; grid-template: none; gap: 32px; }
+  .home-columns.home-columns > * { grid-area: auto; }
+  /* One row less, so tasks stay near the top. */
+  .home-columns > .balance { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 14px; margin: 0; }
+  .home-columns > .balance h2 { display: none; }
+  .home-columns > .balance > :nth-child(n + 4) { grid-column: 1 / -1; }
+  .home-columns .balance-left strong { font-size: 20px; }
+}
+@container home (max-width: 700px) {
+  .week-scroll { --days: 3; }
+  .skeleton .week-day:first-child { display: none; }
   .task { grid-template: "title title due" auto "role who due" auto / auto minmax(0, 1fr) auto; gap: 6px 10px; }
   .task .role { justify-self: start; }
   .task:not(:has(.task-who)) .task-title { grid-row: 1; }
 }
-@media (max-width: 700px) { main.home { padding-inline: 16px; } }
+@media (max-width: 700px) { main.home { padding-inline: 16px; } .week-scroll { --past: 16px; } }
+@media (max-width: 700px) and (hover: none), (max-width: 460px) { .week-head .cal-step { display: none; } }
 
 /* Calendar: squares when there's room, a list by day when there isn't. Dashed is a task, solid is an event. */
 main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inline-size; }
@@ -308,7 +348,7 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .sidebar-actions > * { flex: 1; min-height: 46px; display: grid; place-items: center; font-weight: 600; }
 @media (min-width: 1000px) {
   body { transition: padding-right 0.2s ease-out; }
-  body:has(.sidebar) { padding-right: var(--sidebar); }
+  body:has(.sidebar) { --pushed: var(--sidebar); padding-right: var(--sidebar); }
 }
 @media (max-width: 999px) { body:has(.sidebar) { overflow: hidden; } }
 @keyframes slide { from { transform: translateX(40px); opacity: 0; } }

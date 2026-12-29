@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 
 const LINKS = [["/", "Home"], ["/calendar", "Calendar"], ["/replies", "Drafts"], ["/memory", "Memory"]] as const;
 
@@ -17,3 +18,5 @@ export function NavLinks({ drafts }: { drafts: number }) {
     </nav>
   );
 }
+
+export const NotOnHome = ({ children }: { children: ReactNode }) => (usePathname() === "/" ? null : children);

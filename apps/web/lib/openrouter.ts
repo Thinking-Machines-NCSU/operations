@@ -29,6 +29,15 @@ export async function balance(): Promise<Balance | null> {
   return bought === null || spent === null ? null : { bought, spent, left: bought - spent };
 }
 
+/** Whether to leave room for the balance while it loads. */
+export const hasBalance = () => Boolean(process.env.OPENROUTER_BILLING_KEY);
+
+/** What the club agent's own key has spent. Days are in UTC. */
+export async function spent() {
+  const key = await ask("/key", process.env.OPENROUTER_API_KEY);
+  return { today: num(key?.usage_daily), week: num(key?.usage_weekly), month: num(key?.usage_monthly) };
+}
+
 export const dollars = (n: number) => (n > 0 && n < 0.01 ? "under $0.01" : `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`);
 
 const PERIODS = [["today", "usage_daily"], ["this week", "usage_weekly"], ["this month", "usage_monthly"]] as const;

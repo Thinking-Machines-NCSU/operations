@@ -1,6 +1,9 @@
 // Club dates are Eastern "YYYY-MM-DD" strings. They're handled as UTC midnights, so daylight saving can't shift them.
 const DAY_MS = 86_400_000;
 
+/** How many days after today Home shows. */
+export const WEEK_AHEAD = 14;
+
 export const clubToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
@@ -15,7 +18,6 @@ export function dayLabel(day: string, today: string) {
   const n = daysBetween(today, day);
   return n === -1 ? "Yesterday" : n === 0 ? "Today" : shortDay(day);
 }
-export const weekdayName = (day: string) => format(day, { weekday: "long" });
 /** "Thu 14" */
 export const shortDay = (day: string) => `${format(day, { weekday: "short" })} ${Number(day.slice(8))}`;
 /** A real date from an address, in this century. */
@@ -26,6 +28,9 @@ export function weekTitle(start: string) {
   const end = addDays(start, 6);
   return `${format(start, { month: "long", day: "numeric" })} to ${start.slice(5, 7) === end.slice(5, 7) ? Number(end.slice(8)) : format(end, { month: "long", day: "numeric" })}`;
 }
+/** "Jan 4 to 10", "Dec 31 to Jan 2" */
+export const spanTitle = (from: string, to: string) =>
+  `${format(from, { month: "short", day: "numeric" })} to ${from.slice(5, 7) === to.slice(5, 7) ? Number(to.slice(8)) : format(to, { month: "short", day: "numeric" })}`;
 export const monthTitle = (day: string) => format(day, { month: "long", year: "numeric" });
 /** The month a number of months away, as "YYYY-MM". */
 export const shiftMonth = (day: string, by: number) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7);
