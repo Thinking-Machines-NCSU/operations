@@ -506,6 +506,14 @@ export const ACTIVITY_ACTIONS = [
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
+/** Agents that officers have connected through the MCP server, so their changes can carry the agent's name. */
+export const agentClients = pgTable("agent_clients", {
+  /** Supabase Auth's id for the app that connected. */
+  clientId: text("client_id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}).enableRLS();
+
 /** Who did what to the club's own items and replies. Test runs aren't recorded. */
 export const clubActivity = pgTable(
   "club_activity",
@@ -515,6 +523,8 @@ export const clubActivity = pgTable(
     /** google: a person edited the event in Google Calendar, which doesn't say who. */
     actor: text("actor").$type<"agent" | "officer" | "google">().notNull(),
     officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
+    /** The officer's own agent, like "Claude", when it made the change for them. */
+    via: text("via"),
     action: text("action").$type<ActivityAction>().notNull(),
     itemId: uuid("item_id").references(() => clubItems.id, { onDelete: "cascade" }),
     replyId: uuid("reply_id").references(() => replyDrafts.id, { onDelete: "cascade" }),
@@ -527,6 +537,7 @@ export const clubActivity = pgTable(
   ],
 ).enableRLS();
 
+export type AgentClient = typeof agentClients.$inferSelect;
 export type ClubActivity = typeof clubActivity.$inferSelect;
 export type ClubRole = (typeof CLUB_ROLES)[number];
 export type Officer = typeof officers.$inferSelect;

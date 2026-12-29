@@ -16,7 +16,8 @@ export async function updateSession(request: NextRequest) {
       },
     },
   });
+  // A token with a client_id belongs to an officer's agent, which can't use the app itself (see lib/mcp).
   // getClaims() verifies the JWT; don't run code between creating the client and this call.
   const { data } = await supabase.auth.getClaims();
-  return { response, signedIn: Boolean(data?.claims?.sub) };
+  return { response, signedIn: Boolean(data?.claims?.sub && !data.claims.client_id) };
 }

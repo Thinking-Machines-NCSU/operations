@@ -47,25 +47,30 @@ export async function recordSignIn(authUserId: string, id: VerifiedIdentity): Pr
   });
 }
 
-type SessionState = { officer: Officer } | { officer: null; reason: "signed_out" | "not_officer" | "reverify" };
+export type SessionState = { officer: Officer } | { officer: null; reason: "signed_out" | "not_officer" | "reverify" };
 
 /** Verifies the session JWT, then looks up the officer by the verified user id. Cached per request. */
 export const getSession = cache(async (): Promise<SessionState> => {
   const supabase = await createSupabase();
   const { data } = await supabase.auth.getClaims();
-  const sub = data?.claims?.sub;
-  if (!sub) return { officer: null, reason: "signed_out" };
+  // An officer's agent gets a token of its own (see lib/mcp). It never counts as being signed in to the app.
+  if (!data?.claims?.sub || data.claims.client_id) return { officer: null, reason: "signed_out" };
+  return officerFor(data.claims.sub);
+});
+
+/** The officer behind a verified Supabase user id, if they still have access. */
+export async function officerFor(authUserId: string): Promise<SessionState> {
   const [row] = await getDb()
     .select({ officer: officers })
     .from(officerAuthUsers)
     .innerJoin(officers, eq(officers.id, officerAuthUsers.officerId))
-    .where(eq(officerAuthUsers.authUserId, sub))
+    .where(eq(officerAuthUsers.authUserId, authUserId))
     .limit(1);
   if (!row || !row.officer.active) return { officer: null, reason: "not_officer" };
   const verified = row.officer.accessVerifiedAt?.getTime() ?? 0;
   if (Date.now() - verified > access.reverifyAfterMs) return { officer: null, reason: "reverify" };
   return { officer: row.officer };
-});
+}
 
 export async function getOfficer(): Promise<Officer | null> {
   return (await getSession()).officer;

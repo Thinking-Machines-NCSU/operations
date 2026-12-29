@@ -10,6 +10,8 @@ export type TimelineRow = {
   at: string;
   time: string;
   who: string;
+  /** The officer's picture (null if there's none) and their own agent's name, when it did this with them. */
+  pair: { picture: string | null; agent: string } | null;
   role: ClubRole | null;
   byMe: boolean;
   /** One line, or a summary with its lines folded under it. */
@@ -70,7 +72,7 @@ function summarize(entries: ActivityEntry[]) {
   return `${VERBS[entries[0]!.action] ?? "handled"} ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
 }
 
-const actorKey = (e: ActivityEntry) => (e.actor.kind === "officer" ? `officer:${e.actor.id ?? e.actor.name}` : e.actor.kind);
+const actorKey = (e: ActivityEntry) => (e.actor.kind === "officer" ? `officer:${e.actor.id ?? e.actor.name}:${e.actor.via ?? ""}` : e.actor.kind);
 
 /** Entries, newest first, as rows to read. A replay can write hundreds at once, so runs of the same thing are folded. */
 export function timelineRows(entries: ActivityEntry[], officerId: string): TimelineRow[] {
@@ -88,7 +90,8 @@ export function timelineRows(entries: ActivityEntry[], officerId: string): Timel
       id: group.at(-1)!.id,
       at: newest.at.toISOString(),
       time: activityTime(newest.at),
-      who: newest.actor.kind === "agent" ? "Agent" : newest.actor.kind === "google" ? "Someone" : newest.actor.name,
+      who: newest.actor.kind === "agent" ? "Agent" : newest.actor.kind === "google" ? "Someone" : newest.actor.via ? `${newest.actor.name.split(" ")[0]} + ${newest.actor.via}` : newest.actor.name,
+      pair: newest.actor.kind === "officer" && newest.actor.via ? { picture: newest.actor.avatarUrl, agent: newest.actor.via } : null,
       role: roles.size === 1 ? [...roles][0]! : null,
       byMe: newest.actor.kind === "officer" && newest.actor.id === officerId,
       summary: group.length > 1 ? summarize(group) : null,

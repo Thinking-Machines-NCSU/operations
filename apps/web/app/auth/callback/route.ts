@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { checkDiscord, checkGitHub } from "@/lib/access";
 import { recordSignIn } from "@/lib/auth";
 import { appUrl } from "@/lib/origin";
+import { AUTHORIZATION_ID, BASE_PATH, CONNECT_COOKIE } from "@/lib/paths";
 import { createSupabase } from "@/lib/supabase/server";
 
 /**
@@ -38,5 +39,9 @@ export async function GET(request: NextRequest) {
     await supabase.auth.signOut();
     return fail(result.ok ? "not_officer" : result.error);
   }
-  return NextResponse.redirect(await appUrl("/"));
+  const connecting = request.cookies.get(CONNECT_COOKIE)?.value;
+  if (!connecting || !AUTHORIZATION_ID.test(connecting)) return NextResponse.redirect(await appUrl("/"));
+  const response = NextResponse.redirect(await appUrl(`/oauth/consent?authorization_id=${connecting}`));
+  response.cookies.set(CONNECT_COOKIE, "", { path: BASE_PATH, maxAge: 0 });
+  return response;
 }

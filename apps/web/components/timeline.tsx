@@ -16,6 +16,15 @@ const Line = ({ line }: { line: TimelineLine }) => (
   </>
 );
 
+/** An officer and their own agent, overlapping, like co-authors on GitHub. */
+const Pair = ({ who, picture, agent }: { who: string } & NonNullable<TimelineRow["pair"]>) => (
+  <span className="tl-pair" aria-hidden="true">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {picture ? <img src={picture} alt="" width={20} height={20} referrerPolicy="no-referrer" /> : <span>{who.charAt(0).toUpperCase()}</span>}
+    <span>{agent.charAt(0).toUpperCase()}</span>
+  </span>
+);
+
 /** What the agent and the officers did, newest first. `seenAt` is how far this officer had looked before; null if never. */
 export function Timeline({ rows, seenAt }: { rows: TimelineRow[]; seenAt: string | null }) {
   const router = useRouter();
@@ -57,7 +66,7 @@ export function Timeline({ rows, seenAt }: { rows: TimelineRow[]; seenAt: string
             <li key={r.id}>
               <span className={`tl-dot${r.role ? ` role-${r.role}` : ""}`} aria-hidden="true" />
               <div className="tl-body">
-                <strong>{r.who}</strong>{" "}
+                {r.pair && <Pair who={r.who} {...r.pair} />}<strong>{r.who}</strong>{" "}
                 {r.summary ? (
                   <>
                     {r.summary}

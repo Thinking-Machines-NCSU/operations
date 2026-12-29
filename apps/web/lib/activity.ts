@@ -8,12 +8,12 @@ import { getDb } from "./db";
 /** A transaction, so a change and its entry are saved together or not at all. */
 export type Tx = Parameters<Parameters<OpsDb["transaction"]>[0]>[0];
 /** Google Calendar doesn't tell us which person made an edit. */
-export type Actor = { kind: "agent" } | { kind: "google" } | { kind: "officer"; id: string };
+export type Actor = { kind: "agent" } | { kind: "google" } | { kind: "officer"; id: string; /** Their own agent, like "Claude", when it did this for them. */ via?: string };
 export const AGENT: Actor = { kind: "agent" };
 export const GOOGLE: Actor = { kind: "google" };
 
 export async function logActivity(tx: Tx, actor: Actor, action: ActivityAction, about: { itemId: string } | { replyId: string }, detail?: string | null) {
-  await tx.insert(clubActivity).values({ actor: actor.kind, officerId: actor.kind === "officer" ? actor.id : null, action, detail: detail || null, at: new Date(), ...about });
+  await tx.insert(clubActivity).values({ actor: actor.kind, officerId: actor.kind === "officer" ? actor.id : null, via: actor.kind === "officer" ? actor.via : null, action, detail: detail || null, at: new Date(), ...about });
 }
 
 const day = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "none");
@@ -83,7 +83,7 @@ export type ActivityEntry = {
   id: string;
   at: Date;
   /** An officer who was removed since has no name anymore. */
-  actor: { kind: "agent" } | { kind: "google" } | { kind: "officer"; id: string | null; name: string; avatarUrl: string | null };
+  actor: { kind: "agent" } | { kind: "google" } | { kind: "officer"; id: string | null; name: string; avatarUrl: string | null; /** Their own agent, if it did this for them. */ via: string | null };
   action: ActivityAction;
   /** A few plain words, like "due 9/8 → 9/12". May hold text from outside the club, so show it as plain text. */
   detail: string | null;
@@ -96,7 +96,7 @@ export type ActivityEntry = {
 const MAX_ENTRIES = 100;
 
 /** What happened in the club's space, newest first. For older ones, pass the last entry you have as `before`. */
-export async function recentActivity({ before, limit = 30 }: { before?: { at: Date; id: string }; limit?: number } = {}): Promise<ActivityEntry[]> {
+export async function recentActivity({ before, itemId, limit = 30 }: { before?: { at: Date; id: string }; itemId?: string; limit?: number } = {}): Promise<ActivityEntry[]> {
   const rows = await getDb()
     .select({ entry: clubActivity, item: clubItems, reply: replyDrafts, officer: officers })
     .from(clubActivity)
@@ -104,14 +104,14 @@ export async function recentActivity({ before, limit = 30 }: { before?: { at: Da
     .leftJoin(replyDrafts, eq(replyDrafts.id, clubActivity.replyId))
     .leftJoin(officers, eq(officers.id, clubActivity.officerId))
     .where(and(
-      isNull(clubItems.runId), isNull(replyDrafts.runId),
+      isNull(clubItems.runId), isNull(replyDrafts.runId), itemId ? eq(clubActivity.itemId, itemId) : undefined,
       before && or(lt(clubActivity.at, before.at), and(eq(clubActivity.at, before.at), lt(clubActivity.id, before.id))),
     ))
     .orderBy(desc(clubActivity.at), desc(clubActivity.id))
     .limit(Math.min(Math.max(limit, 1), MAX_ENTRIES));
   return rows.map(({ entry, item, reply, officer }) => ({
     id: entry.id, at: entry.at, action: entry.action, detail: entry.detail,
-    actor: entry.actor === "officer" ? { kind: "officer", id: officer?.id ?? null, name: officer?.name ?? "A former officer", avatarUrl: officer?.avatarUrl ?? null } : { kind: entry.actor },
+    actor: entry.actor === "officer" ? { kind: "officer", id: officer?.id ?? null, name: officer?.name ?? "A former officer", avatarUrl: officer?.avatarUrl ?? null, via: entry.via } : { kind: entry.actor },
     item: item && { id: item.id, kind: item.kind, title: item.title, role: item.role, gone: Boolean(item.deletedAt) },
     reply: reply && { id: reply.id, subject: reply.subject, status: reply.status },
   }));

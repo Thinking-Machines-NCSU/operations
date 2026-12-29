@@ -19,6 +19,7 @@ button.primary:hover { filter: brightness(1.06); }
 .muted { color: var(--muted); }
 header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .login { max-width: 360px; padding-top: 18vh; }
+.consent { display: flex; gap: 10px; }
 .error { color: var(--danger); }
 .small { font-size: 13px; }
 a { color: var(--accent); }
@@ -146,6 +147,9 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .tl-dot.tl-dot { background: currentColor; }
 .tl-body a { color: inherit; text-decoration: none; }
 .tl-body a:hover { text-decoration: underline; }
+.tl-pair { display: inline-flex; margin-right: 6px; vertical-align: -4px; }
+.tl-pair > * { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: 600; box-shadow: 0 0 0 2px var(--bg); }
+.tl-pair > :last-child { margin-left: -6px; background: var(--accent); color: var(--bg); }
 .tl-detail { display: block; }
 .tl-body time { display: block; font-size: 14px; color: var(--muted); }
 .tl-body time.new { font-style: italic; color: var(--accent); }

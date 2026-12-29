@@ -16,6 +16,10 @@ const config: NextConfig = {
     // Users reach the app through the website's rewrite, so Server Action requests carry its Origin.
     serverActions: { allowedOrigins: PUBLIC_HOSTS },
   },
+  async headers() {
+    // Nobody can put the page that connects an agent inside their own site.
+    return [{ source: "/oauth/consent", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "Referrer-Policy", value: "no-referrer" }] }];
+  },
   async redirects() {
     // Visiting this deployment's own root (e.g. the vercel.app URL) goes to the app.
     return [{ source: "/", destination: BASE_PATH, basePath: false, permanent: false }];
