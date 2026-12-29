@@ -106,7 +106,7 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .low .balance-left strong { color: var(--danger); }
 .balance-bar { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .balance-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--muted); }
-.low .balance-bar > span { background: var(--danger); }
+.balance-bar.near > span { background: var(--danger); }
 .add-credits { display: grid; place-items: center; min-height: 44px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
 .add-credits:hover { filter: brightness(1.06); }
 .balance-menu summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 500; color: var(--muted); }
@@ -359,6 +359,58 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .toast button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; font-weight: 600; color: #8a3417; }
 .toast button:hover { background: #ecdfd8; }
 .toast span { margin-right: 8px; }
+/* The agent: a button in the corner that opens into a bar, with the conversation above it. Stays clear of an open sidebar. */
+.chat { position: fixed; z-index: 25; right: calc(var(--pushed, 0px) + 16px); bottom: 16px; }
+.chat-button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); font-weight: 500; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.chat-button:hover { background: #4a3f3b; }
+.chat-dot { position: absolute; top: -4px; right: -4px; width: 14px; height: 14px; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent); }
+.chat-dot.busy, .chat-step i { animation: breathe 0.8s ease-in-out infinite alternate; }
+.chat-open { display: grid; gap: 8px; width: min(560px, calc(100vw - var(--pushed, 0px) - 32px)); animation: chat-open 0.18s ease-out; transform-origin: 100% 100%; }
+@keyframes chat-open { from { transform: scale(0.3, 0.6); opacity: 0; } }
+.chat-panel { max-height: min(600px, calc(100dvh - 190px)); overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); box-shadow: 0 12px 40px rgb(0 0 0 / 0.55); }
+.chat-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; margin-right: -8px; padding: 6px 0; background: var(--panel); }
+.chat-head strong { flex: 1; font-weight: 600; }
+.chat-quiet { min-height: 44px; padding: 0 12px; border: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.chat-quiet:hover { color: var(--text); }
+.chat-start { display: grid; gap: 8px; }
+.chat-start p { margin: 0 0 4px; color: var(--muted); }
+.chat-start button { min-height: 44px; border: 0; background: var(--raised); text-align: left; }
+.chat-start button:hover { background: #4a3f3b; }
+.chat-turns, .chat-turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.chat-turn { gap: 10px; }
+.chat-you { justify-self: end; max-width: 85%; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--mine); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-file-name { display: block; font-size: 14px; color: var(--muted); }
+.chat-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-change { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px 8px 12px; border-radius: 16px; background: var(--raised); }
+.chat-change .role { flex: none; font-size: 13px; }
+.chat-change > div { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.chat-title { display: block; font-weight: 500; color: var(--text); text-decoration: none; }
+a.chat-title:hover { text-decoration: underline; }
+.chat-change small { font-size: 14px; color: var(--muted); }
+.chat-change .chat-quiet { flex: none; }
+.gone .chat-title { text-decoration: line-through; color: var(--muted); }
+.chat-sources { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
+.chat-sources > * { display: inline-flex; align-items: center; min-height: 36px; max-width: 100%; padding: 4px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.chat-sources a:hover { background: var(--raised); color: var(--text); }
+.chat-step { display: flex; align-items: center; gap: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.chat-step i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.chat-problem { margin: 0; padding: 10px 16px; border-radius: 16px; background: var(--panel); }
+.chat-file { justify-self: start; display: flex; align-items: center; max-width: 100%; padding-left: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); font-size: 14px; }
+.chat-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-file .icon-button { flex: none; }
+.chat-bar { display: flex; align-items: flex-end; gap: 4px; padding: 6px; border: 1px solid var(--edge); border-radius: 18px; background: var(--panel); box-shadow: 0 8px 28px rgb(0 0 0 / 0.5); }
+.chat-bar:focus-within { border-color: var(--accent); }
+.chat-bar .icon-button { flex: none; cursor: pointer; color: var(--muted); }
+.chat-bar .icon-button:hover { color: var(--text); }
+.chat-bar .icon-button:focus-within { outline: 2px solid var(--accent); }
+.chat-bar textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; margin: 0; padding: 10px 6px; border: 0; outline: 0; background: none; line-height: 1.5; resize: none; field-sizing: content; }
+.chat-bar textarea::placeholder { color: var(--muted); opacity: 1; }
+.chat-bar .chat-send { background: var(--accent); color: var(--on-accent); }
+.chat-bar .chat-send:hover { background: var(--accent); color: var(--on-accent); filter: brightness(1.06); }
+.chat-bar .chat-send:disabled { background: var(--raised); color: var(--muted); filter: none; opacity: 1; cursor: default; }
+.chat-drop { position: fixed; inset: 12px; z-index: 50; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 24px; background: rgb(31 27 26 / 0.9); font: 600 22px var(--font-heading), system-ui, sans-serif; pointer-events: none; }
+/* Leaves the corner to the agent's button. */
+@media (max-width: 700px) { body:has(.chat) .toast-area { bottom: 76px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* While something loads: gray shapes where it will be. The text that never changes is already there. */

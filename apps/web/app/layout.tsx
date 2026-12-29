@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Figtree, Space_Grotesk } from "next/font/google";
+import { Chat } from "@/components/chat";
 import { SiteHeader } from "@/components/site-header";
 import { ToastProvider } from "@/components/toast";
 import { getOfficer } from "@/lib/auth";
@@ -24,6 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ToastProvider>
           {officer && <SiteHeader officer={officer} />}
           {children}
+          {officer && <Chat officerId={officer.id} />}
         </ToastProvider>
       </body>
     </html>

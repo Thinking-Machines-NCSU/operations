@@ -32,10 +32,14 @@ export async function balance(): Promise<Balance | null> {
 /** Whether to leave room for the balance while it loads. */
 export const hasBalance = () => Boolean(process.env.OPENROUTER_BILLING_KEY);
 
-/** What the club agent's own key has spent. Days are in UTC. */
+/** In dollars. Used when the agent's key has no monthly limit of its own in OpenRouter. */
+const MONTHLY_BUDGET = 5;
+
+/** What the club agent's own key has spent, and its budget for a month. Days are in UTC. */
 export async function spent() {
   const key = await ask("/key", process.env.OPENROUTER_API_KEY);
-  return { today: num(key?.usage_daily), week: num(key?.usage_weekly), month: num(key?.usage_monthly) };
+  return { today: num(key?.usage_daily), week: num(key?.usage_weekly), month: num(key?.usage_monthly),
+    budget: (key?.limit_reset === "monthly" && num(key.limit)) || MONTHLY_BUDGET };
 }
 
 export const dollars = (n: number) => (n > 0 && n < 0.01 ? "under $0.01" : `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`);

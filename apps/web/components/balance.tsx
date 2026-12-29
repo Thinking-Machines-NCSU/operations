@@ -2,8 +2,8 @@ import { balance, dollars, hasBalance, spent, type Balance } from "@/lib/openrou
 import { Menu } from "./menu";
 import { Bar } from "./skeleton";
 
-/** Below this many dollars, it stands out. */
-const LOW = 1;
+/** Below this many dollars left, or past this much of the month's budget, it stands out. */
+const LOW = 1, NEAR_BUDGET = 0.8;
 const isLow = (b: Balance) => b.left < LOW;
 
 const AddCredits = () => <a className="add-credits" href="https://openrouter.ai/settings/credits" target="_blank" rel="noreferrer">Add credits</a>;
@@ -11,15 +11,18 @@ const Left = ({ now, where = "" }: { now: Balance; where?: string }) => <p class
 
 /** What's left to pay for the club's agent, on Home. Nothing if it isn't set up or OpenRouter doesn't answer. */
 export async function BalanceCard() {
-  const [now, { month }] = await Promise.all([balance(), spent()]);
+  const [now, { month, budget }] = await Promise.all([balance(), spent()]);
   if (!now) return null;
-  const percent = now.bought > 0 ? Math.round(Math.min(1, Math.max(0, now.left / now.bought)) * 100) : 0;
   return (
     <section className={`balance${isLow(now) ? " low" : ""}`}>
       <h2>Agent balance</h2>
       <Left now={now} />
-      <div className="balance-bar" role="img" aria-label={`${percent}% of all the credits bought are left`}><span style={{ width: `${percent}%` }} /></div>
-      {month !== null && <p className="muted">{dollars(month)} spent this month</p>}
+      {month !== null && (
+        <>
+          <div className={`balance-bar${month >= budget * NEAR_BUDGET ? " near" : ""}`} aria-hidden="true"><span style={{ width: `${Math.min(100, (month / budget) * 100)}%` }} /></div>
+          <p className="muted">{dollars(month)} of {dollars(budget)} spent this month</p>
+        </>
+      )}
       {isLow(now) && <AddCredits />}
     </section>
   );
