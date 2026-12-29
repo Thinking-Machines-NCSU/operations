@@ -1,6 +1,5 @@
 "use client";
 import type { ClubCalendar } from "@operations/core";
-import { useRouter } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
 import { publish } from "@/app/calendar/actions";
 import { useToast } from "./toast";
@@ -13,8 +12,7 @@ const CHOICES: { to: Choice; name: string; about: string; done: string }[] = [
 ];
 
 /** Which Google calendar shows an event. A choice takes effect right away and can be undone. */
-export function Sharing({ id, calendar, status }: { id: string; calendar: ClubCalendar | null; /** What Google Calendar still has to do, if anything. */ status: string | null }) {
-  const router = useRouter();
+export function Sharing({ id, calendar, status, onSaved }: { id: string; calendar: ClubCalendar | null; /** What Google Calendar still has to do, if anything. */ status: string | null; onSaved: () => Promise<void> }) {
   const toast = useToast();
   const [pending, start] = useTransition();
   const [current, setCurrent] = useOptimistic<Choice>(calendar ?? "none");
@@ -31,7 +29,8 @@ export function Sharing({ id, calendar, status }: { id: string; calendar: ClubCa
       setCurrent(choice.to);
       try {
         await send(choice.to);
-        toast({ text: choice.done, undo: async () => { await send(before); router.refresh(); } });
+        await onSaved();
+        toast({ text: choice.done, undo: async () => { await send(before); await onSaved(); } });
       } catch {
         toast({ text: "That didn't work. Try again." });
       }

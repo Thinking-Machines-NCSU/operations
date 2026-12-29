@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 /** Swipes that start this close to the edge belong to the browser's own back gesture. */
@@ -9,8 +8,7 @@ const EDGE = 24;
  * Escape, or a swipe to the right, goes back one step: closes the sidebar if it's open, else goes up a view.
  * After the view changes, keyboard focus moves to its heading if the link that was clicked is gone.
  */
-export function GoBack({ onUp, close, place }: { onUp: (() => void) | null; /** Set while the sidebar is open. It handles Escape itself. */ close: string | null; place: string }) {
-  const router = useRouter();
+export function GoBack({ onUp, onClose, place }: { onUp: (() => void) | null; /** Set while the sidebar is open. It handles Escape itself. */ onClose: (() => void) | null; place: string }) {
   const shown = useRef(place);
   useEffect(() => {
     if (shown.current === place) return;
@@ -20,7 +18,7 @@ export function GoBack({ onUp, close, place }: { onUp: (() => void) | null; /** 
   useEffect(() => {
     let from: { x: number; y: number } | null = null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !close && onUp) onUp();
+      if (e.key === "Escape" && !e.defaultPrevented && !onClose && onUp) onUp();
     };
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0]!;
@@ -30,7 +28,7 @@ export function GoBack({ onUp, close, place }: { onUp: (() => void) | null; /** 
       const t = e.changedTouches[0]!, start = from;
       from = null;
       if (!start || t.clientX - start.x < 80 || Math.abs(t.clientY - start.y) > 50 || window.getSelection()?.toString()) return;
-      if (close) router.push(close, { scroll: false });
+      if (onClose) onClose();
       else if (onUp) onUp();
     };
     document.addEventListener("keydown", onKey);
@@ -41,6 +39,6 @@ export function GoBack({ onUp, close, place }: { onUp: (() => void) | null; /** 
       document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchend", onEnd);
     };
-  }, [router, onUp, close]);
+  }, [onUp, onClose]);
   return null;
 }

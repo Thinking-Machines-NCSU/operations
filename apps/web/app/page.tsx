@@ -1,94 +1,19 @@
-import { clubItems, type ClubItem, type Officer } from "@operations/core";
+import { clubItems } from "@operations/core";
 import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
-import Link from "next/link";
-import { addDays, clock, clubToday, dayLabel, dueLabel } from "@/components/dates";
-import { ItemSidebar } from "@/components/item-sidebar";
-import { findItem, sourcesOf } from "@/components/open-item";
-import { ROLE_LABELS } from "@/components/roles";
-import { RowStatus } from "@/components/row-status";
+import { addDays, clubToday } from "@/components/dates";
+import { Tasks, Week } from "@/components/home-lists";
+import { ItemPanel } from "@/components/item-panel";
+import { ItemsProvider } from "@/components/items";
 import { Timeline } from "@/components/timeline";
 import { timelineRows } from "@/components/timeline-rows";
 import { recentActivity } from "@/lib/activity";
 import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { forBrowser } from "@/lib/item-details";
 
-/** Yesterday, today, and the next five days. */
-const DAYS_SHOWN = 7;
+/** The days in "This week" after today. */
+const DAYS_AHEAD = 5;
 const TIMELINE_ENTRIES = 100;
-
-const linkTo = (item: ClubItem, open: ClubItem | undefined) => ({
-  href: item.id === open?.id ? "/" : `/?item=${item.id}`, scroll: false, id: `item-${item.id}`, "aria-current": item.id === open?.id ? ("true" as const) : undefined,
-});
-
-/** Theirs by name, or by a role they hold. The president answers for everything, so nothing is singled out. */
-function isMine(task: ClubItem, officer: Officer) {
-  if (officer.roles.includes("president")) return false;
-  const name = officer.name.trim().toLowerCase();
-  const assignee = task.assignee?.trim().toLowerCase();
-  if (assignee) return assignee === name || assignee === name.split(/\s+/)[0];
-  return task.role !== null && officer.roles.includes(task.role);
-}
-
-function Week({ events, next, open, today }: { events: ClubItem[]; /** The first event after these days, if they have none. */ next: ClubItem | undefined; open: ClubItem | undefined; today: string }) {
-  const days = Array.from({ length: DAYS_SHOWN }, (_, n) => addDays(today, n - 1));
-  const card = (e: ClubItem) => (
-    <Link key={e.id} {...linkTo(e, open)} className={`week-event${e.role ? ` role-${e.role}` : ""}`}>
-      <strong>{e.title}</strong>
-      {e.startTime && <span>{clock(e.startTime)}</span>}
-      <RowStatus />
-    </Link>
-  );
-  return (
-    <section>
-      <h1>This week</h1>
-      <ol className="week">
-        {/* In an empty week, the last day gives its place to a look ahead at the next event. */}
-        {(next ? days.slice(0, -1) : days).map((day) => {
-          const list = events.filter((e) => e.date === day);
-          return (
-            <li key={day} className={`week-day${day === today ? " today" : ""}${list.length ? "" : " empty"}`}>
-              <span className="week-label">{dayLabel(day, today)}</span>
-              <div className="week-events">
-                {list.map(card)}
-              </div>
-            </li>
-          );
-        })}
-        {next && (
-          <li className="week-day week-ahead">
-            <span className="week-label"><span className="sr-only">Next event, </span>{dueLabel(next.date!, today)}</span>
-            <div className="week-events">{card(next)}</div>
-          </li>
-        )}
-      </ol>
-      {events.length === 0 && !next && <p className="muted week-none">Nothing on the calendar yet.</p>}
-    </section>
-  );
-}
-
-function Tasks({ tasks, officer, open, today }: { tasks: ClubItem[]; officer: Officer; open: ClubItem | undefined; today: string }) {
-  const rows = tasks.map((task) => ({ task, mine: isMine(task, officer) })).sort((a, b) => Number(b.mine) - Number(a.mine));
-  return (
-    <section>
-      <h2>Tasks</h2>
-      {rows.length === 0 ? <p className="muted">Nothing to do right now.</p> : (
-        <ul className="tasks">
-          {rows.map(({ task, mine }) => (
-            <li key={task.id}>
-              <Link {...linkTo(task, open)} className={`task${mine ? " mine" : ""}`}>
-                <span className={`role${task.role ? ` role-${task.role}` : ""}`}>{task.role ? ROLE_LABELS[task.role] : "Anyone"}</span>
-                <span className="task-title">{task.title}</span>
-                {(mine || task.assignee) && <span className="task-who muted">{mine ? "Yours" : task.assignee}</span>}
-                <span className={`task-due${task.date && task.date <= today ? " now" : ""}`}>{task.date ? dueLabel(task.date, today) : "No date"}</span>
-                <RowStatus />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 /** The first event after a day. */
 async function nextEvent(after: string) {
@@ -98,32 +23,28 @@ async function nextEvent(after: string) {
   return event;
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
+/** Loads the lists. Opening, closing and changing items happens in the browser: see ItemsProvider. */
+export default async function Home() {
   const officer = await requireOfficer();
-  const { item: openId } = await searchParams;
   const today = clubToday();
-  const lastDay = addDays(today, DAYS_SHOWN - 2);
+  const lastDay = addDays(today, DAYS_AHEAD);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
-  const [items, activity] = await Promise.all([getDb().select().from(clubItems)
+  const [items, next, activity] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
       and(eq(clubItems.kind, "task"), eq(clubItems.done, false)),
       and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), lastDay)),
     )))
-    .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt)), recentActivity({ limit: TIMELINE_ENTRIES })]);
-  const events = items.filter((i) => i.kind === "event");
-  const next = events.length ? undefined : await nextEvent(lastDay);
-  const open = items.find((i) => i.id === openId) ?? (await findItem(openId));
-  const sources = open ? await sourcesOf(open) : [];
+    .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt)), nextEvent(lastDay), recentActivity({ limit: TIMELINE_ENTRIES })]);
   return (
-    <>
+    <ItemsProvider items={[...items, ...(next ? [next] : [])].map(forBrowser)}>
       <main className="home">
-        <Week events={events} next={next} open={open} today={today} />
+        <Week today={today} />
         <div className="home-columns">
-          <Tasks tasks={items.filter((i) => i.kind === "task")} officer={officer} open={open} today={today} />
+          <Tasks officer={{ name: officer.name, roles: officer.roles }} today={today} />
           <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
         </div>
       </main>
-      {open && <ItemSidebar item={open} sources={sources} closeHref="/" />}
-    </>
+      <ItemPanel today={today} />
+    </ItemsProvider>
   );
 }

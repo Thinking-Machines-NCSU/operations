@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { markTimelineSeen } from "@/app/timeline-actions";
+import { ItemLink } from "./items";
 import type { TimelineLine, TimelineRow } from "./timeline-rows";
 
 const SHOW = 10;
@@ -10,7 +11,7 @@ const REFRESH_MS = 60_000;
 
 const Line = ({ line }: { line: TimelineLine }) => (
   <>
-    {line.href ? <Link href={line.href} scroll={false}>{line.text}</Link> : line.text}
+    {line.itemId ? <ItemLink item={line.itemId}>{line.text}</ItemLink> : line.href ? <Link href={line.href}>{line.text}</Link> : line.text}
     {line.detail && <span className="muted small tl-detail">{line.detail}</span>}
   </>
 );

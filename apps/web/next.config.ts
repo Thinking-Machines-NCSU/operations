@@ -11,6 +11,8 @@ const config: NextConfig = {
   basePath: BASE_PATH,
   serverExternalPackages: ["postgres"],
   experimental: {
+    // Going back to a page seen in the last 30 seconds shows it at once. An officer's own changes clear this.
+    staleTimes: { dynamic: 30 },
     // Users reach the app through the website's rewrite, so Server Action requests carry its Origin.
     serverActions: { allowedOrigins: PUBLIC_HOSTS },
   },

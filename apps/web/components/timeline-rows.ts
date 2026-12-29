@@ -2,7 +2,7 @@ import type { ClubRole } from "@operations/core";
 import type { ActivityEntry } from "@/lib/activity";
 import { activityTime } from "./dates";
 
-export type TimelineLine = { id: string; text: string; detail: string | null; href: string | null };
+export type TimelineLine = { id: string; text: string; detail: string | null; /** Opens this item's sidebar. */ itemId: string | null; /** Or goes to this page. */ href: string | null };
 export type TimelineRow = {
   /** The oldest entry in it, so a row keeps its identity while newer entries join. */
   id: string;
@@ -51,7 +51,7 @@ function itemText({ action, detail, actor }: ActivityEntry, item: NonNullable<Ac
 }
 
 function hrefOf({ item, reply }: ActivityEntry) {
-  if (item) return item.gone ? null : item.kind === "memory" ? "/memory" : `/?item=${item.id}`;
+  if (item) return !item.gone && item.kind === "memory" ? "/memory" : null;
   return reply && ["draft", "failed", "unknown"].includes(reply.status) ? "/replies" : null;
 }
 
@@ -96,6 +96,7 @@ export function timelineRows(entries: ActivityEntry[], officerId: string): Timel
         id: e.id,
         text: e.item ? itemText(e, e.item) : e.reply ? replyText(e.action, e.reply) : "did something that's gone now.",
         detail: e.action === "published" ? null : e.detail,
+        itemId: e.item && !e.item.gone && e.item.kind !== "memory" ? e.item.id : null,
         href: hrefOf(e),
       })),
     };

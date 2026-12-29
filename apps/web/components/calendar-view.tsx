@@ -1,16 +1,12 @@
 "use client";
-import type { ClubItem } from "@operations/core";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { BASE_PATH } from "@/lib/paths";
 import { above, covers, daysIn, href, loadedAround, readPlace, step, titleOf, type Loaded, type Place } from "./calendar-place";
 import { clock, longDay, shortDay, timeRange, weekStart, weekTitle } from "./dates";
 import { GoBack } from "./go-back";
+import { ItemLink, useItems, type Item } from "./items";
 import { ROLE_LABELS } from "./roles";
-import { RowStatus } from "./row-status";
-
-export type CalendarItem = Pick<ClubItem, "id" | "kind" | "title" | "role" | "date" | "startTime" | "endTime" | "location">;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** What fits in a month square. The rest is behind "2 more". */
@@ -28,17 +24,15 @@ function Go({ move, to, stay = false, children, ...rest }: { move: (to: Place, s
 
 /**
  * The calendar itself. It moves between months, weeks and days in the browser, using the days already loaded, and
- * asks the server for more in the background. `sidebar` is the open item's, which does come from the server.
+ * asks the server for more in the background.
  */
-export function CalendarView({ items, loaded, today, notice, openId, sidebar }: { items: CalendarItem[]; loaded: Loaded; today: string; notice: ReactNode; openId: string | undefined; sidebar: ReactNode }) {
+export function CalendarView({ loaded, today, notice }: { loaded: Loaded; today: string; notice: ReactNode }) {
   const router = useRouter();
-  const params = useSearchParams();
+  const { items, openId, close, params, moveTo } = useItems();
   const place = readPlace((key) => params.get(key), today);
   const { view } = place;
   const days = daysIn(place);
   const month = place.date.slice(0, 7);
-  // Moving away drops the item from the address, which closes the sidebar before the server hears about it.
-  const open = openId && params.get("item") === openId ? openId : undefined;
 
   const around = loadedAround(place.date);
   const missing = around.from < loaded.from || around.to > loaded.to;
@@ -52,22 +46,18 @@ export function CalendarView({ items, loaded, today, notice, openId, sidebar }: 
   /** Goes there right away if its days are loaded. If not, says so, and the server has to be asked. */
   const goNow = (to: Place, stay = false) => {
     if (!covers(loaded, to)) return false;
-    window.history.pushState(null, "", BASE_PATH + href(to));
+    moveTo(href(to));
     if (!stay) window.scrollTo(0, 0);
     return true;
   };
   const go = (to: Place) => { if (!goNow(to)) router.push(href(to)); };
 
-  const linkTo = (item: CalendarItem) => ({
-    href: href({ ...place, item: item.id === open ? undefined : item.id }), scroll: false, id: `item-${item.id}`, "aria-current": item.id === open ? ("true" as const) : undefined,
-  });
-  const chip = (item: CalendarItem, extra = false) => (
-    <Link key={item.id} {...linkTo(item)} title={item.title} className={`${item.kind === "task" ? "cal-task" : "cal-event"}${item.role ? ` role-${item.role}` : ""}${extra ? " extra" : ""}`}>
+  const chip = (item: Item, extra = false) => (
+    <ItemLink key={item.id} item={item.id} id={`item-${item.id}`} title={item.title} className={`${item.kind === "task" ? "cal-task" : "cal-event"}${item.role ? ` role-${item.role}` : ""}${extra ? " extra" : ""}`}>
       <span className="cal-name">{item.title}</span>
       {item.kind === "event" && item.startTime && <span>{view === "week" ? timeRange(item.startTime, item.endTime) : clock(item.startTime)}</span>}
       {item.kind === "event" && view === "week" && item.location && <span>{item.location}</span>}
-      <RowStatus />
-    </Link>
+    </ItemLink>
   );
   const on = (day: string) => {
     const list = items.filter((i) => i.date === day);
@@ -130,13 +120,12 @@ export function CalendarView({ items, loaded, today, notice, openId, sidebar }: 
 
   function dayView(): ReactNode {
     const { tasks, events } = on(place.date);
-    const row = (item: CalendarItem) => (
+    const row = (item: Item) => (
       <li key={item.id}>
-        <Link {...linkTo(item)} className={`${item.kind === "task" ? "cal-task" : "cal-event"} cal-row${item.role ? ` role-${item.role}` : ""}`}>
+        <ItemLink item={item.id} id={`item-${item.id}`} className={`${item.kind === "task" ? "cal-task" : "cal-event"} cal-row${item.role ? ` role-${item.role}` : ""}`}>
           <span><span className="cal-name">{item.title}</span>{item.kind === "event" && (item.startTime || item.location) && <span className="cal-about">{[item.startTime && timeRange(item.startTime, item.endTime), item.location].filter(Boolean).join(", ")}</span>}</span>
           {item.role && <span className="cal-role">{ROLE_LABELS[item.role]}</span>}
-          <RowStatus />
-        </Link>
+        </ItemLink>
       </li>
     );
     return (
@@ -151,25 +140,22 @@ export function CalendarView({ items, loaded, today, notice, openId, sidebar }: 
   const title = titleOf(view, place.date, today);
   const isNow = view === "month" ? month === today.slice(0, 7) : view === "week" ? weekStart(place.date) === weekStart(today) : place.date === today;
   return (
-    <>
-      <main className="calendar">
-        <GoBack onUp={up && (() => go(up))} close={open ? href(place) : null} place={`${view} ${title}`} />
-        <div className="cal-head">
-          {up && <div className="cal-up"><Go move={goNow} to={up} className="cal-back"><Arrow d={BACK} />{titleOf(up.view, up.date, today)}</Go></div>}
-          <h1 id="calendar-title" tabIndex={-1}>{title}</h1>
-          <nav aria-label={`Change ${view}`}>
-            <Go move={goNow} to={{ view, date: step(place, -1) }} className="cal-step" aria-label={`Previous ${view}`}><Arrow d={LEFT} /></Go>
-            <Go move={goNow} to={{ view, date: step(place, 1) }} className="cal-step" aria-label={`Next ${view}`}><Arrow d={RIGHT} /></Go>
-            {!isNow && <Go move={goNow} to={{ view, date: today }} className="cal-step cal-today">Today</Go>}
-          </nav>
-          <span className="cal-key muted" aria-hidden="true"><span className="cal-key-task" />Task due<span className="cal-key-event" />Event</span>
-        </div>
-        {notice}
-        <div key={view} className={`cal-view in-${view}`}>
-          {view === "month" ? monthView() : view === "week" ? <ol className="cal-days">{days.map(dayCell)}</ol> : dayView()}
-        </div>
-      </main>
-      {open && sidebar}
-    </>
+    <main className="calendar">
+      <GoBack onUp={up && (() => go(up))} onClose={openId ? close : null} place={`${view} ${title}`} />
+      <div className="cal-head">
+        {up && <div className="cal-up"><Go move={goNow} to={up} className="cal-back"><Arrow d={BACK} />{titleOf(up.view, up.date, today)}</Go></div>}
+        <h1 id="calendar-title" tabIndex={-1}>{title}</h1>
+        <nav aria-label={`Change ${view}`}>
+          <Go move={goNow} to={{ view, date: step(place, -1) }} className="cal-step" aria-label={`Previous ${view}`}><Arrow d={LEFT} /></Go>
+          <Go move={goNow} to={{ view, date: step(place, 1) }} className="cal-step" aria-label={`Next ${view}`}><Arrow d={RIGHT} /></Go>
+          {!isNow && <Go move={goNow} to={{ view, date: today }} className="cal-step cal-today">Today</Go>}
+        </nav>
+        <span className="cal-key muted" aria-hidden="true"><span className="cal-key-task" />Task due<span className="cal-key-event" />Event</span>
+      </div>
+      {notice}
+      <div key={view} className={`cal-view in-${view}`}>
+        {view === "month" ? monthView() : view === "week" ? <ol className="cal-days">{days.map(dayCell)}</ol> : dayView()}
+      </div>
+    </main>
   );
 }
