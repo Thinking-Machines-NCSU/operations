@@ -3,7 +3,7 @@ const DAY_MS = 86_400_000;
 
 export const clubToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 const format = (day: string, options: Intl.DateTimeFormatOptions) => new Date(day).toLocaleDateString("en-US", { timeZone: "UTC", ...options });
 
 /** "18:30" → "6:30 pm" */
@@ -15,6 +15,7 @@ export function dayLabel(day: string, today: string) {
   const n = daysBetween(today, day);
   return n === -1 ? "Yesterday" : n === 0 ? "Today" : shortDay(day);
 }
+export const weekdayName = (day: string) => format(day, { weekday: "long" });
 /** "Thu 14" */
 export const shortDay = (day: string) => `${format(day, { weekday: "short" })} ${Number(day.slice(8))}`;
 /** A real date from an address, in this century. */
