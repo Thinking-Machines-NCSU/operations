@@ -16,8 +16,6 @@ In Supabase, Authentication → OAuth Server:
 1. Turn on the OAuth server and dynamic client registration.
 2. Set the authorization path so the full address is `https://www.thinkingmachinesncsu.org/ops/oauth/consent`.
 
-Migration `0010_personal_agents` has to be applied before the code that uses it goes live.
-
 ## How it's built
 
 `apps/web/lib/mcp`: `auth.ts` checks the token, `read.ts` and `write.ts` do the work, `server.ts` lists the tools and tells agents how the club organizes things. A token made for an agent only works at the address above, never for the app itself.

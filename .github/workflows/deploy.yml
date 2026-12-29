@@ -50,6 +50,18 @@ jobs:
       - name: Build
         run: vercel build ${{ steps.env.outputs.prod_flag }} --token=${{ secrets.VERCEL_TOKEN }}
 
+      # After the build, so a broken one never touches the database. If this fails, the old version stays live.
+      # Uses its own copy of the repo to leave the build's files alone.
+      - name: Update the database
+        if: github.event_name == 'push'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/database" HEAD
+          cd "$RUNNER_TEMP/database"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node packages/core/scripts/migrate-release.mjs
+
       - name: Deploy
         id: deploy
         run: |
