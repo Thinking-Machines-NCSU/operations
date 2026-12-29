@@ -159,11 +159,9 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-none { margin: 10px 0 0; }
 .week-skip { flex: none; display: grid; place-items: center; width: 26px; color: var(--edge); }
 .week-next { padding: 9px 6px; border: 1px solid var(--line); background: none; }
-/* While the days in view are empty, it stays at the right and runs off the page. */
+/* While the days in view are empty, it stays at the right. The event is as big as on any day; only the card behind it runs off the page and fades. */
 .week-scroll > .has-next { padding-right: 0; }
-.has-next .week-next { position: sticky; right: 0; z-index: 1; width: calc(var(--day) + var(--past)); padding-right: 0; border-right: 0; border-radius: 16px 0 0 16px; background: linear-gradient(90deg, #332b29, var(--bg)); box-shadow: -14px 0 18px var(--bg); }
-.has-next .week-next .week-event { padding-right: var(--past); border-radius: 12px 0 0 12px; }
-.has-next .week-next .week-event:not([class*="role-"]) { background: linear-gradient(90deg, #5a4e49, #5a4e4933); }
+.has-next .week-next { position: sticky; right: 0; z-index: 1; width: calc(var(--day) + var(--past)); padding-right: calc(var(--past) + 7px); border-right: 0; border-radius: 16px 0 0 16px; background: #2f2826; box-shadow: -14px 0 18px var(--bg); }
 .tasks { display: grid; gap: 8px; }
 .task { position: relative; display: grid; grid-template: "role title due" auto "role who due" auto / 98px minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 14px; min-height: 66px; padding: 12px 16px 12px 13px; border-radius: 16px; background: var(--surface); color: var(--text); text-decoration: none; }
 .task.mine { background: var(--mine); }
