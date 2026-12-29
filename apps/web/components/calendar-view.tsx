@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
+import { Arrow, BACK, LEFT, RIGHT } from "./arrow";
 import { above, covers, daysIn, href, loadedAround, readPlace, step, titleOf, type Loaded, type Place } from "./calendar-place";
 import { clock, longDay, shortDay, timeRange, weekStart, weekTitle } from "./dates";
 import { GoBack } from "./go-back";
@@ -11,11 +12,6 @@ import { ROLE_LABELS } from "./roles";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** What fits in a month square. The rest is behind "2 more". */
 const TASKS_SHOWN = 2, EVENTS_SHOWN = 2;
-
-const Arrow = ({ d }: { d: string }) => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-);
-const LEFT = "M15 5l-7 7 7 7", RIGHT = "M9 5l7 7-7 7", BACK = "M19 12H5M11 6l-6 6 6 6";
 
 /** A link to another view. `move` goes there without the server if it can. It's a real link, so it also opens in a new tab. */
 function Go({ move, to, stay = false, children, ...rest }: { move: (to: Place, stay: boolean) => boolean; to: Place; /** Keeps the scroll position. */ stay?: boolean; className: string; "aria-label"?: string; children: ReactNode }) {

@@ -2,19 +2,18 @@ import { clubItems } from "@operations/core";
 import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { Suspense } from "react";
 import { Balance } from "@/components/balance";
-import { addDays, clubToday } from "@/components/dates";
-import { Tasks, Week } from "@/components/home-lists";
+import { addDays, clubToday, WEEK_AHEAD } from "@/components/dates";
+import { Tasks } from "@/components/home-lists";
 import { ItemPanel } from "@/components/item-panel";
 import { ItemsProvider } from "@/components/items";
 import { Timeline } from "@/components/timeline";
 import { timelineRows } from "@/components/timeline-rows";
+import { Week } from "@/components/week";
 import { recentActivity } from "@/lib/activity";
 import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { forBrowser } from "@/lib/item-details";
 
-/** The days in "This week" after today. */
-const DAYS_AHEAD = 5;
 const TIMELINE_ENTRIES = 100;
 
 /** The first event after a day. */
@@ -29,7 +28,7 @@ async function nextEvent(after: string) {
 export default async function Home() {
   const officer = await requireOfficer();
   const today = clubToday();
-  const lastDay = addDays(today, DAYS_AHEAD);
+  const lastDay = addDays(today, WEEK_AHEAD);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
   const [items, next, activity] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
