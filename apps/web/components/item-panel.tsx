@@ -6,6 +6,7 @@ import { useItems } from "./items";
 import { ROLE_LABELS } from "./roles";
 import { Sharing } from "./sharing";
 import { Sidebar } from "./sidebar";
+import { Bar } from "./skeleton";
 
 /** Long emails and docs start folded. */
 const FOLD_AT = 900;
@@ -59,8 +60,13 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
   const item = items.find((i) => i.id === id) ?? details?.item;
   if (!item && details === null) return null;
   const sources = details?.sources;
-  const waiting = failed ? <p className="muted">This didn&apos;t load. <button type="button" onClick={() => void reload()}>Try again</button></p> : <p className="muted" role="status">Loading…</p>;
-  if (!item) return <Sidebar label="" onClose={close} from={`item-${id}`}><div className="sidebar-body">{waiting}</div></Sidebar>;
+  const waiting = failed ? <p className="muted">This didn&apos;t load. <button type="button" onClick={() => void reload()}>Try again</button></p> : (
+    <div className="bones" aria-busy="true">
+      <span className="sr-only" role="status">Loading</span>
+      <Bar width="45%" /><Bar width="100%" /><Bar width="90%" /><Bar width="60%" />
+    </div>
+  );
+  if (!item) return <Sidebar label="" onClose={close} from={`item-${id}`}><div className="sidebar-body">{!failed && <Bar width="75%" height={26} />}{waiting}</div></Sidebar>;
 
   const isEvent = item.kind === "event";
   const facts = [

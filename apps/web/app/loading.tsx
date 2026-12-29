@@ -1,9 +1,11 @@
-/** Shows as soon as a menu link is clicked, while the page loads. */
+import { Bar, Skeleton, times } from "@/components/skeleton";
+
+/** For pages without their own. */
 export default function Loading() {
   return (
-    <main className="loading" role="status">
-      <span className="sr-only">Loading</span>
-      <div /><div /><div />
-    </main>
+    <Skeleton>
+      <Bar width={200} height={28} />
+      {times(3, (i) => <div key={i} className="card reply bones"><Bar width="50%" height={18} /><Bar width="90%" /><Bar width="70%" /></div>)}
+    </Skeleton>
   );
 }

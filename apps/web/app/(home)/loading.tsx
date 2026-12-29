@@ -1,0 +1,41 @@
+import { Bar, Skeleton, times } from "@/components/skeleton";
+
+/** The days shown with an event. On a phone, the others are hidden. */
+const EVENTS = new Set([1, 3]);
+const TASKS = [210, 260, 180, 290, 230, 200];
+
+export default function Loading() {
+  return (
+    <Skeleton className="home">
+      <section>
+        <h1>This week</h1>
+        <div className="week">
+          {times(7, (i) => (
+            <div key={i} className={`week-day${i === 1 ? " today" : ""}${EVENTS.has(i) ? "" : " empty"}`}>
+              <span className="week-label"><Bar width={48} /></span>
+              <div className="week-events">{EVENTS.has(i) && <span className="bone event-bone" />}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <div className="home-columns">
+        <section>
+          <h2>Tasks</h2>
+          <div className="tasks">
+            {TASKS.map((width, i) => (
+              <div key={i} className="task">
+                <span className="bone role-bone" />
+                <span className="task-title"><Bar width={width} /></span>
+                <span className="task-due"><Bar width={44} /></span>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="timeline">
+          <h2>Timeline</h2>
+          <ol>{times(5, (i) => <li key={i}><span className="tl-dot" /><Bar width={i % 2 ? "70%" : "90%"} /><Bar width={72} height={11} /></li>)}</ol>
+        </section>
+      </div>
+    </Skeleton>
+  );
+}

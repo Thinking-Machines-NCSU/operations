@@ -307,7 +307,10 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .toast span { margin-right: 8px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-/* While a page loads. Waits a moment, so quick loads don't flash. */
-main.loading { max-width: 1240px; padding: 68px 32px; display: grid; gap: 16px; animation: appear 0.3s 0.15s backwards; }
-.loading div { height: 118px; border-radius: 16px; background: var(--surface); }
-@keyframes appear { from { opacity: 0; } }
+/* While something loads: gray shapes where it will be. The text that never changes is already there. */
+.bone { display: block; max-width: 100%; margin: 3px 0; border-radius: 7px; background: #453a36; animation: breathe 1.4s ease-in-out infinite alternate; }
+.role-bone { grid-area: role; width: 98px; height: 28px; margin: 0; border-radius: 10px; }
+.event-bone { height: 52px; margin: 0; border-radius: 12px; }
+.bones { display: grid; gap: 10px; }
+.skeleton .task:hover { filter: none; }
+@keyframes breathe { from { opacity: 0.45; } to { opacity: 0.9; } }
