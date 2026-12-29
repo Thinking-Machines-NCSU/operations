@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CLUB_ROLES } from "@operations/core";
 import { z } from "zod";
 import { appUrl } from "../origin";
+import { spendingReport } from "../openrouter";
 import type { AgentSession } from "./auth";
 import { activity, driveChanges, listFiles, listItems, overview, read, search, ToolError } from "./read";
 import { create, update } from "./write";
@@ -80,6 +81,10 @@ export function createClubServer(session: AgentSession | null) {
     title: "Recent activity", description: "Who added, changed, finished or deleted tasks, events, memories and email replies, newest first.",
     inputSchema: { limit: z.number().int().min(1).max(100).default(30) }, annotations: reads,
   }, (a) => run(() => activity(a.limit)));
+
+  server.registerTool("agent_spending", {
+    title: "OpenRouter spending", description: "What the club's own agent (DeepSeek, through OpenRouter) costs: the balance left, the total spent so far, spending today, this week and this month, and the latest runs.", annotations: reads,
+  }, () => run(() => spendingReport()));
 
   server.registerTool("remember", {
     title: "Remember", description: "Saves one thing worth knowing later that isn't a task or event: a fact, contact, decision, conversation or idea (\"Idea: ...\"). Search first; update_memory if it's already there.",

@@ -1,5 +1,7 @@
 import { clubItems } from "@operations/core";
 import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { Suspense } from "react";
+import { Balance } from "@/components/balance";
 import { addDays, clubToday } from "@/components/dates";
 import { Tasks, Week } from "@/components/home-lists";
 import { ItemPanel } from "@/components/item-panel";
@@ -39,6 +41,7 @@ export default async function Home() {
     <ItemsProvider items={[...items, ...(next ? [next] : [])].map(forBrowser)}>
       <main className="home">
         <Week today={today} />
+        <Suspense><Balance /></Suspense>
         <div className="home-columns">
           <Tasks officer={{ name: officer.name, roles: officer.roles }} today={today} />
           <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
