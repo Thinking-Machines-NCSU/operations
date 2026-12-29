@@ -1,6 +1,6 @@
 "use client";
 import type { Officer } from "@operations/core";
-import { addDays, clock, dayLabel, dueLabel } from "./dates";
+import { addDays, clock, dayLabel, daysBetween, dueLabel, weekdayName } from "./dates";
 import { ItemLink, useItems, type Item } from "./items";
 import { ROLE_LABELS } from "./roles";
 
@@ -47,7 +47,11 @@ export function Week({ today }: { today: string }) {
         })}
         {next && (
           <li className="week-day week-ahead">
-            <span className="week-label"><span className="sr-only">Next event, </span>{dueLabel(next.date!, today)}</span>
+            <svg className="week-skip" width="20" height="6" viewBox="0 0 20 6" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="2" /><circle cx="10" cy="3" r="2" /><circle cx="17" cy="3" r="2" /></svg>
+            {/* In the list on a phone, the empty days don't show, so words say what the row of days does. */}
+            <p className="week-quiet muted">No events through {weekdayName(lastDay)}.</p>
+            <p className="week-wait"><strong>Next</strong><span className="muted">in {daysBetween(today, next.date!)} days</span></p>
+            <span className="week-label"><span className="week-next">Next, </span>{dueLabel(next.date!, today)}</span>
             <div className="week-events">{card(next)}</div>
           </li>
         )}
