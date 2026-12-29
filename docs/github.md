@@ -1,6 +1,6 @@
 # GitHub events
 
-The club's GitHub organization tells the app when something happens: pushes, pull requests, issues and releases, in every repo except this one. The app saves who did it and what they wrote about it, never the code. Left out: bots, and issues or pull requests from people outside the organization who aren't officers.
+The club's GitHub organization tells the app when something happens: pushes, pull requests, issues and releases, in every repo except this one. The app saves who did it and what they wrote about it, never the code. Bots are left out. Issues and pull requests from people who aren't in the organization are saved but marked, because GitHub can't tell club members from strangers, and DeepSeek can't change existing items because of them. Adding members to the organization avoids that.
 
 ## Setup (once, by an organization owner)
 

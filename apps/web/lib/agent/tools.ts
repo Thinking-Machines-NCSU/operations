@@ -211,7 +211,7 @@ async function calendarFor(a: Args, ctx: ToolContext, date: string): Promise<{ o
   const asked = str(a, "calendar") ?? "officers";
   if (asked !== "officers" && asked !== "members") throw new ToolError("calendar must be officers or members");
   // It may hold a stranger's words, so it never goes straight to the public one.
-  if (ctx.mail.limited) return { on: "officers", said: asked === "members" ? " on the officers' calendar: events from outside email can't go straight to members" : "" };
+  if (ctx.mail.limited) return { on: "officers", said: asked === "members" ? " on the officers' calendar: events from outside the club can't go straight to members" : "" };
   if (asked === "members" && !(await meetingSchedule(ctx.at)).some((m) => m.date === date)) {
     return { on: "officers", said: " on the officers' calendar: that date isn't a meeting on the club's schedule, so an officer has to publish it to members" };
   }

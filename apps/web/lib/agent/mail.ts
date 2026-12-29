@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { AGENT, logActivity } from "../activity";
 import { getDb } from "../db";
 import { changesOnly } from "../drive/text";
+import { isUnknownOnGitHub } from "../github/ingest";
 import { isNoReply } from "../gmail/address";
 import { gmailState } from "../gmail/ingest";
 import type { ToolDef } from "./llm";
@@ -32,18 +33,20 @@ export async function loadEmails(msgs: Capture[]) {
   return new Map(rows.map((e) => [e.captureId, e]));
 }
 
-/** Only mail sent from the club's own Gmail account counts as inside. From lines can be faked, even an officer's. */
-export const isOutside = (all: Mail["emails"], c: Pick<Capture, "id" | "source">) => c.source === "gmail" && (all.get(c.id)?.outside ?? true);
+/** Only mail sent from the club's own Gmail account counts as inside. From lines can be faked, even an officer's.
+ * On GitHub, it's issues and pull requests by people who aren't in the club's organization. */
+export const isOutside = (all: Mail["emails"], c: Pick<Capture, "id" | "source" | "context">) => (c.source === "gmail" ? (all.get(c.id)?.outside ?? true) : isUnknownOnGitHub(c));
 
 /**
- * When a batch has outside mail, handles its email on its own after the rest, so Discord and Drive news from the same
- * minutes isn't limited. The batch's email stays together: a live run marks how far it got in each channel.
+ * When a batch has outside mail or GitHub posts, handles those sources on their own after the rest, so Discord and Drive
+ * news from the same minutes isn't limited. Each source stays together: a live run marks how far it got in each channel.
  */
 export function separateOutsideMail<T extends { key: string; refs: MessageRef[] }>(batches: T[], all: Mail["emails"]): T[] {
   return batches.flatMap((b) => {
-    const email = b.refs.filter((r) => r.capture.source === "gmail");
-    if (email.length === b.refs.length || !email.some((r) => isOutside(all, r.capture))) return [b];
-    return [{ ...b, refs: b.refs.filter((r) => !email.includes(r)) }, { ...b, key: `${b.key}, email`, refs: email }];
+    const sources = new Set(b.refs.filter((r) => isOutside(all, r.capture)).map((r) => r.capture.source));
+    const apart = b.refs.filter((r) => sources.has(r.capture.source));
+    if (!apart.length || apart.length === b.refs.length) return [b];
+    return [{ ...b, refs: b.refs.filter((r) => !apart.includes(r)) }, { ...b, key: `${b.key}, ${[...sources].map((s) => (s === "gmail" ? "email" : "GitHub")).join(" and ")}`, refs: apart }];
   });
 }
 
@@ -64,11 +67,11 @@ export function shortText(c: Capture) {
   return c.source === "gmail" && text.length > PREVIEW ? `${text.slice(0, PREVIEW)}…` : text;
 }
 
-/** Marks every line of an email, so its text can't pass for another message or part of the prompt. */
-export const quoteMail = (c: Capture, text: string) => (c.source === "gmail" ? `\n${text.split(/\r\n|[\n\r\u2028\u2029]/).map((l) => `  | ${l}`).join("\n")}` : text);
+/** Marks every line of an email or GitHub post, so its text can't pass for another message or part of the prompt. */
+export const quoteMail = (c: Capture, text: string) => (c.source === "gmail" || c.source === "github" ? `\n${text.split(/\r\n|[\n\r\u2028\u2029]/).map((l) => `  | ${l}`).join("\n")}` : text);
 
 /** Call before showing messages the agent looked up. */
-export function markShown(mail: Mail, shown: Pick<Capture, "id" | "source">[]) {
+export function markShown(mail: Mail, shown: Pick<Capture, "id" | "source" | "context">[]) {
   if (shown.some((c) => isOutside(mail.emails, c))) mail.limited = true;
 }
 
@@ -82,7 +85,7 @@ const ALWAYS_ALLOWED = ["search", "read", "create_task", "create_event", "rememb
 export async function limitForOutsideMail(name: string, args: Record<string, unknown>, findItem: (ref: string) => Promise<ClubItem>): Promise<Record<string, unknown> | string> {
   if (ALWAYS_ALLOWED.includes(name)) return args;
   const instead = "Add a note to the item or create a task for an officer to check instead.";
-  if (name !== "update_task" && name !== "update_event") return `Not allowed while handling email from outside the club. ${instead}`;
+  if (name !== "update_task" && name !== "update_event") return `Not allowed while handling messages from outside the club. ${instead}`;
   const item = await findItem(String(args.ref ?? ""));
   const now: Record<string, unknown> = {
     title: item.title, role: item.role, assignee: item.assignee, due_date: item.date, date: item.date,
@@ -90,7 +93,7 @@ export async function limitForOutsideMail(name: string, args: Record<string, unk
   };
   // Models often repeat fields they aren't changing.
   const changed = Object.keys(args).filter((k) => !["ref", "sources", "notes"].includes(k) && args[k] !== undefined && args[k] !== null && args[k] !== "" && args[k] !== now[k]);
-  if (changed.length) return `Email from outside the club can't change ${changed.join(", ")} on an existing item. ${instead}`;
+  if (changed.length) return `Messages from outside the club can't change ${changed.join(", ")} on an existing item. ${instead}`;
   if (typeof args.notes !== "string" || !args.notes.trim()) return "Nothing to change.";
   const notes = item.notes && !args.notes.includes(item.notes) ? `${item.notes}\n${args.notes}` : args.notes;
   return { ref: args.ref, sources: args.sources, notes };

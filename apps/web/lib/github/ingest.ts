@@ -1,5 +1,5 @@
 import "server-only";
-import { captures, officers } from "@operations/core";
+import { captures, officers, type Capture } from "@operations/core";
 import { eq } from "drizzle-orm";
 import { access } from "../access";
 import { getDb } from "../db";
@@ -9,6 +9,9 @@ import { removeSecrets } from "../private";
 // releases. Each becomes one message, like a Discord message or a doc change. Code itself is never saved.
 
 export const GITHUB_CHANNEL = "github";
+/** Could be a club member who isn't in the organization, or a stranger: GitHub can't tell us. */
+const UNKNOWN = " · by someone not in the club's GitHub organization";
+export const isUnknownOnGitHub = (c: Pick<Capture, "source" | "context">) => c.source === "github" && (c.context ?? "").endsWith(UNKNOWN);
 /** Work on this app would drown out the club's own projects. */
 const SKIP_REPOS = ["operations"];
 const MAX_TEXT = 3000, MAX_COMMITS = 20, MAX_FILES = 12;
@@ -74,13 +77,13 @@ export async function handleGitHub(event: string, payload: unknown): Promise<{ o
   const note = event === "push" ? pushed(p, repo) : event === "pull_request" ? discussed(p, repo, "pull request") : event === "issues" ? discussed(p, repo, "issue") : event === "release" ? released(p, repo) : null;
   if (!note) return skip("Nothing to save.");
   const officerWith = async (id: string) => (id ? (await getDb().select({ name: officers.name }).from(officers).where(eq(officers.githubUserId, id)))[0] : undefined);
-  // On a public repo anyone can open an issue, so strangers' words stay out.
-  if (note.writer && !["OWNER", "MEMBER", "COLLABORATOR"].includes(note.writer.association) && !(await officerWith(note.writer.id))) return skip("Written by someone outside the club.");
+  // On a public repo anyone can open an issue. Those are marked, so the agents don't take them for an officer's words.
+  const unknown = note.writer && !["OWNER", "MEMBER", "COLLABORATOR"].includes(note.writer.association) && !(await officerWith(note.writer.id));
 
   const officer = await officerWith(String(sender.id ?? ""));
   const saved = await getDb().insert(captures).values({
     source: "github", externalRef: note.ref.slice(0, 500), channelId: GITHUB_CHANNEL, author: officer?.name ?? (str(sender.login, 80) || null),
-    context: `GitHub ${note.where}`.slice(0, 300), text: removeSecrets(note.text).replace(/\u0000/g, ""), url: note.url.startsWith("https://github.com/") ? note.url : null, postedAt: new Date(),
+    context: `${`GitHub ${note.where}`.slice(0, 300)}${unknown ? UNKNOWN : ""}`, text: removeSecrets(note.text).replace(/\u0000/g, ""), url: note.url.startsWith("https://github.com/") ? note.url : null, postedAt: new Date(),
   }).onConflictDoNothing().returning({ id: captures.id });
   return saved.length ? { ok: true, saved: true } : skip("Already saved.");
 }
