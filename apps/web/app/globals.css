@@ -106,7 +106,7 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .low .balance-left strong { color: var(--danger); }
 .balance-bar { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .balance-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--muted); }
-.low .balance-bar > span { background: var(--danger); }
+.balance-bar.near > span { background: var(--danger); }
 .add-credits { display: grid; place-items: center; min-height: 44px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
 .add-credits:hover { filter: brightness(1.06); }
 .balance-menu summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 500; color: var(--muted); }
