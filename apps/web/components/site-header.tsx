@@ -1,10 +1,12 @@
 import { replyDrafts, type Officer } from "@operations/core";
 import { and, count, inArray, isNull } from "drizzle-orm";
 import Link from "next/link";
+import { Suspense } from "react";
 import { getDb } from "@/lib/db";
 import { BASE_PATH } from "@/lib/paths";
-import { AccountMenu } from "./account-menu";
-import { NavLinks } from "./nav-links";
+import { BalanceMenu } from "./balance";
+import { Menu } from "./menu";
+import { NavLinks, NotOnHome } from "./nav-links";
 
 /** The bar at the top of every page once an officer is signed in. */
 export async function SiteHeader({ officer }: { officer: Officer }) {
@@ -15,11 +17,16 @@ export async function SiteHeader({ officer }: { officer: Officer }) {
       <div className="site-header-row">
         <Link href="/" className="site-name">Operations</Link>
         <NavLinks drafts={waiting?.n ?? 0} />
-        <AccountMenu name={officer.name}>
-          {officer.isAdmin && <Link href="/test">Test runs</Link>}
-          {officer.isAdmin && <Link href="/drive">Drive sync</Link>}
-          <form action={`${BASE_PATH}/auth/signout`} method="post"><button type="submit">Sign out</button></form>
-        </AccountMenu>
+        <div className="header-end">
+          {/* Home has a card for it. */}
+          <NotOnHome><Suspense><BalanceMenu /></Suspense></NotOnHome>
+          <Menu className="account" label={`Account: ${officer.name}`} button={officer.name.trim().charAt(0).toUpperCase() || "?"}>
+            <div className="muted small">{officer.name}</div>
+            {officer.isAdmin && <Link href="/test">Test runs</Link>}
+            {officer.isAdmin && <Link href="/drive">Drive sync</Link>}
+            <form action={`${BASE_PATH}/auth/signout`} method="post"><button type="submit">Sign out</button></form>
+          </Menu>
+        </div>
       </div>
     </div>
   );

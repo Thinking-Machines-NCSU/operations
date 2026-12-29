@@ -1,3 +1,4 @@
+import { BalanceSpace } from "@/components/balance";
 import { Bar, Skeleton, times } from "@/components/skeleton";
 
 /** The days shown with an event. */
@@ -19,6 +20,7 @@ export default function Loading() {
         </div></div>
       </section>
       <div className="home-columns">
+        <BalanceSpace />
         <section>
           <h2>Tasks</h2>
           <div className="tasks">

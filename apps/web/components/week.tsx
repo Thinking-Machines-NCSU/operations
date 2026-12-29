@@ -18,7 +18,10 @@ export function Week({ today }: { today: string }) {
   const place = useRef<{ first: number; atEnd: boolean } | null>(null);
 
   const measure = useCallback(() => {
-    const el = row.current!, first = Math.round(el.scrollLeft / dayWidth(el)), atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2;
+    const el = row.current;
+    // A last scroll can arrive while going to another page.
+    if (!el) return;
+    const first = Math.round(el.scrollLeft / dayWidth(el)), atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2;
     const fit = Number(getComputedStyle(el).getPropertyValue("--days"));
     place.current = { first, atEnd };
     setView((v) => (v.first === first && v.fit === fit && v.atEnd === atEnd ? v : { first, fit, atEnd }));
