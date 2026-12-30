@@ -18,6 +18,7 @@ import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { meetingPlan } from "@/lib/drive/search";
 import { forBrowser } from "@/lib/item-details";
+import { viewingAs } from "@/lib/view-as";
 
 const TIMELINE_ENTRIES = 100;
 
@@ -41,6 +42,7 @@ async function nextMeeting(today: string) {
 /** Loads the lists. Opening, closing and changing items happens in the browser: see ItemsProvider. */
 export default async function Home() {
   const officer = await requireOfficer();
+  const role = await viewingAs(officer);
   const today = clubToday();
   const lastDay = addDays(today, WEEK_AHEAD);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
@@ -62,7 +64,7 @@ export default async function Home() {
         <div className="home-columns">
           {meeting && <NextMeeting id={meeting.event.id} plan={meeting.plan} today={today} startWide={jar.get(MEETING_WIDE)?.value === "1"} />}
           <Suspense fallback={<BalanceSpace />}><BalanceCard /></Suspense>
-          <Tasks officer={{ name: officer.name, roles: officer.roles }} today={today} />
+          <Tasks officer={role ? { name: "", roles: [role] } : { name: officer.name, roles: officer.roles }} today={today} />
           <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
         </div>
         <ClubLinks />
