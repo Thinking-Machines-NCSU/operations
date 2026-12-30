@@ -9,9 +9,9 @@ const START = { first: 0, fit: 7, atEnd: false };
 
 /**
  * Yesterday to two weeks from today, a week at a time. If the days in view are empty, the heading's line
- * names the next event after them.
+ * names the next event after them, unless that's the meeting with its own card.
  */
-export function Week({ today }: { today: string }) {
+export function Week({ today, meeting }: { today: string; meeting?: string }) {
   const events = useItems().items.filter((i) => i.kind === "event");
   const row = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(START);
@@ -41,7 +41,8 @@ export function Week({ today }: { today: string }) {
 
   const days = Array.from({ length: WEEK_AHEAD + 2 }, (_, n) => addDays(today, n - 1));
   const shown = days.slice(view.first, view.first + view.fit);
-  const next = events.some((e) => shown.includes(e.date!)) ? undefined : events.find((e) => e.date! > shown.at(-1)!);
+  const after = events.some((e) => shown.includes(e.date!)) ? undefined : events.find((e) => e.date! > shown.at(-1)!);
+  const next = after?.id === meeting ? undefined : after;
 
   const go = (way: 1 | -1) => {
     const el = row.current!;

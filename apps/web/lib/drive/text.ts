@@ -12,8 +12,8 @@ const PRIVATE_KEYS = /\b(sk|rk|pk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bsb_secret
 
 const MAX_SECTION = 3000;
 
-const plain = (s: string) => s.replace(/\\([^\w\s])/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_~`#]+/g, "").trim();
-const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
+export const plain = (s: string) => s.replace(/\\([^\w\s])/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_~`#]+/g, "").trim();
+export const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
 /** Heading on this line, if any. Planning docs mostly use bold lines and table titles instead of real headings. */
 function headingAt(line: string, next: string | undefined): { level: number; title: string } | null {

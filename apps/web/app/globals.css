@@ -203,6 +203,73 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .home-columns > .balance { grid-area: 1 / 2; margin-bottom: 28px; }
 .home-columns > .timeline { grid-area: 2 / 2; }
 
+/* The next meeting: beside the tasks, or wide across the top. */
+.home-columns:has(> .meeting) { grid-template-rows: auto auto 1fr; }
+.home-columns:has(> .meeting) > :nth-last-child(2) { grid-row: 1 / 4; }
+.home-columns:has(> .meeting) > .balance { grid-row: 2; }
+.home-columns:has(> .meeting) > .timeline { grid-row: 3; }
+.home-columns > .meeting { position: relative; grid-area: 1 / 2; display: grid; gap: 14px; min-width: 0; margin-bottom: 20px; padding: 16px; border-radius: 18px; background: var(--mine); }
+.meeting h2 { margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.meeting h2 a { color: inherit; text-decoration: none; }
+.meeting h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.meeting p { margin: 0; font-size: 15px; color: var(--muted); }
+.meeting-about { padding-right: 36px; }
+.meeting-day { display: none; }
+.meeting h3 { margin: 0 0 4px; font: var(--w-heading) 15px/1.3 var(--font-heading), system-ui, sans-serif; color: var(--muted); }
+.meeting ol { list-style: none; margin: 0; padding: 0; }
+.meeting li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; padding: 5px 0; font-size: 15px; line-height: 1.35; break-inside: avoid; }
+.meeting li > :first-child { min-width: 1ch; font-variant-numeric: tabular-nums; color: var(--muted); }
+.meeting ol.timed li > :first-child { min-width: 5ch; }
+.meeting li strong { font-weight: var(--w-title); overflow-wrap: anywhere; }
+.meeting-detail { display: none; grid-column: 2; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.meeting-line { padding: 5px 0; }
+.meeting-doc { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #5a4037; font-size: 15px; color: var(--text); text-decoration: none; }
+.meeting-doc:hover { filter: brightness(1.15); }
+.meeting-size { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; color: var(--muted); }
+.meeting-size:hover { background: #5a4037; color: var(--text); }
+.meeting-size path { transition: transform 0.18s ease-out; }
+.meeting-size:hover path:first-child { transform: translate(1.5px, -1.5px); }
+.meeting-size:hover path:last-child { transform: translate(-1.5px, 1.5px); }
+.wide .meeting-size:hover path:first-child { transform: translate(-1.5px, 1.5px); }
+.wide .meeting-size:hover path:last-child { transform: translate(1.5px, -1.5px); }
+@container home (min-width: 601px) and (max-width: 860px) {
+  .home-columns > .meeting { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 1.4fr); gap: 14px 24px; align-items: start; }
+  .meeting-agenda { grid-area: 1 / 2 / 3 / 3; }
+  .meeting-doc { justify-self: start; }
+}
+@container home (min-width: 861px) {
+  .home-columns:has(> .wide) > :nth-last-child(2) { grid-row: 2 / 4; }
+  .home-columns > .meeting.wide { grid-area: 1 / 1 / 2 / 3; grid-template: auto 1fr / auto minmax(0, 1fr) minmax(0, 2fr); gap: 14px 20px; align-items: start; margin-bottom: 32px; padding: 20px 60px 20px 22px; }
+  .wide .meeting-day { display: grid; justify-items: center; grid-row: 1 / 3; font-size: 14px; line-height: 1.1; color: var(--muted); }
+  .wide .meeting-day strong { font: var(--w-heading) 40px/1.05 var(--font-heading), system-ui, sans-serif; color: var(--text); }
+  .wide .meeting-about { padding: 0; }
+  .wide .meeting-about h2 { font-size: 22px; }
+  .wide .meeting-when, .meeting:not(.wide) .meeting-soon { display: none; }
+  .wide .meeting-agenda { grid-area: 1 / 3 / 3 / 4; padding-left: 12px; }
+  .wide .meeting-agenda ol { columns: 2; column-gap: 28px; }
+  .wide .meeting-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .wide .meeting-doc { grid-area: 2 / 2; justify-self: start; }
+}
+/* It rises in, then its agenda fills in line by line. */
+.meeting { animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.meeting li { animation: rise 0.3s ease-out both; animation-delay: calc(0.12s + var(--i) * 45ms); }
+@keyframes rise { from { transform: translateY(10px); opacity: 0; } }
+/* Changing size: the card grows or shrinks into place and everything around it slides. Named only meanwhile. */
+.resizing .meeting { view-transition-name: meeting; }
+.resizing .home-columns > :nth-last-child(2) { view-transition-name: tasks; }
+.resizing .home-columns > .balance { view-transition-name: balance; }
+.resizing .home-columns > .timeline { view-transition-name: timeline; }
+.resizing .club-links { view-transition-name: club-links; }
+.resizing .site-header { view-transition-name: site-header; }
+.resizing .chat { view-transition-name: chat; }
+.resizing .sidebar { view-transition-name: sidebar; }
+.resizing::view-transition-group(*) { animation-duration: 0.38s; animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1); }
+.resizing::view-transition-group(meeting) { overflow: clip; border-radius: 18px; background: var(--mine); }
+/* The text keeps its size and fades over, instead of stretching. */
+.resizing::view-transition-old(meeting), .resizing::view-transition-new(meeting) { width: auto; height: auto; }
+.resizing::view-transition-old(meeting) { animation-duration: 0.14s; }
+.resizing::view-transition-new(meeting) { animation-duration: 0.26s; animation-delay: 0.1s; }
+
 /* Timeline */
 .timeline h2 { display: flex; align-items: center; gap: 10px; }
 .timeline .fresh { margin-left: 4px; font-family: var(--font-body), system-ui, sans-serif; font-size: 13px; font-weight: 400; color: var(--muted); }
@@ -228,7 +295,7 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
 .club-links { margin-top: 24px; }
 .club-links nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: var(--muted); text-decoration: none; }
+.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: #978780; text-decoration: none; transition: color 0.15s, background-color 0.15s; }
 .club-links a:hover { background: var(--surface); color: var(--text); }
 .club-links svg { overflow: visible; }
 @container home (max-width: 860px) {
@@ -237,7 +304,10 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 }
 @container home (max-width: 860px) {
   .home-columns { display: grid; grid-template: none; gap: 32px; }
-  .home-columns.home-columns > * { grid-area: auto; }
+  .home-columns.home-columns.home-columns > * { grid-area: auto; }
+  .home-columns.home-columns { grid-template-rows: none; }
+  .home-columns > .meeting { margin: 0; }
+  .meeting-size, .meeting-soon { display: none; }
   /* One row less, so tasks stay near the top. */
   .home-columns > .balance { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 14px; margin: 0; }
   .home-columns > .balance h2 { display: none; }

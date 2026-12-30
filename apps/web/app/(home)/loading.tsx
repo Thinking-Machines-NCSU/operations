@@ -23,6 +23,10 @@ export default function Loading() {
         </div></div>
       </section>
       <div className="home-columns">
+        <section className="meeting">
+          <div className="meeting-about"><Bar width={70} /><h2><Bar width={150} height={20} /></h2><Bar width={120} /></div>
+          <div>{[130, 90, 170, 110].map((width) => <div key={width} className="meeting-line"><Bar width={width} /></div>)}</div>
+        </section>
         <BalanceSpace />
         <section>
           <h2>Tasks</h2>

@@ -5,6 +5,8 @@ const DAY_MS = 86_400_000;
 export const WEEK_AHEAD = 14;
 
 export const clubToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+/** The time in Raleigh as "18:30". */
+export const clubTime = () => new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 const format = (day: string, options: Intl.DateTimeFormatOptions) => new Date(day).toLocaleDateString("en-US", { timeZone: "UTC", ...options });
@@ -20,6 +22,13 @@ export function dayLabel(day: string, today: string) {
 }
 /** "Thu 14" */
 export const shortDay = (day: string) => `${format(day, { weekday: "short" })} ${Number(day.slice(8))}`;
+/** "Thu", 21, "Jan" */
+export const dateParts = (day: string) => ({ weekday: format(day, { weekday: "short" }), number: Number(day.slice(8)), month: format(day, { month: "short" }) });
+/** "Today", "Tomorrow", "In 12 days" */
+export function daysAway(day: string, today: string) {
+  const n = daysBetween(today, day);
+  return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`;
+}
 /** A real date from an address, in this century. */
 export const isDay = (s: string | undefined): s is string => /^20\d\d-\d\d-\d\d$/.test(s ?? "") && !Number.isNaN(Date.parse(s!)) && addDays(s!, 0) === s;
 export const weekStart = (day: string) => addDays(day, -new Date(day).getUTCDay());

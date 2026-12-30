@@ -3,6 +3,7 @@ import { captures, driveFiles, driveSections, type DriveFile, type DriveSection 
 import { and, asc, desc, eq, ilike, isNull, lte, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { getDb } from "../db";
+import { parseAgenda, type AgendaItem } from "./agenda";
 import { parseMonthDay, parseSchedule, resolveDate } from "./schedule";
 
 export type DocHit = { file: DriveFile; section: Omit<DriveSection, "search"> };
@@ -45,6 +46,19 @@ async function plansByDate(file: DriveFile) {
     if (date && !out.has(date)) out.set(date, { file, section });
   }
   return out;
+}
+
+export type MeetingPlan = { agenda: AgendaItem[]; topic: string | null; url: string | null };
+
+/** What the club docs plan for the meeting on a date. Null if it isn't on a schedule there. */
+export async function meetingPlan(date: string): Promise<MeetingPlan | null> {
+  const meeting = (await meetingSchedule(new Date())).find((m) => m.date === date);
+  if (!meeting) return null;
+  const { plan, schedule } = meeting;
+  // A long plan is stored in parts.
+  const parts = plan ? (await getDb().select(sectionColumns).from(driveSections).where(eq(driveSections.fileId, plan.file.id)).orderBy(asc(driveSections.position)))
+    .filter((s) => s.position >= plan.section.position && (s.heading === plan.section.heading || s.heading.startsWith(`${plan.section.heading} (part `))) : [];
+  return { agenda: parseAgenda(parts.map((s) => s.text).join("\n")), topic: meeting.topic || null, url: (plan ?? schedule).file.url };
 }
 
 /** Saves the section as it reads now, so an item based on it keeps its source after the doc changes. Returns the capture id. */
