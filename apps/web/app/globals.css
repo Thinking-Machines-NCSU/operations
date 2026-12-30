@@ -435,3 +435,4 @@ a.chat-title:hover { text-decoration: underline; }
 .spent th { text-align: left; font-weight: 400; padding: 2px 24px 2px 0; }
 .spent .muted th { padding-left: 14px; }
 .spent td { text-align: right; font-variant-numeric: tabular-nums; }
+.searched { margin: 0 0 12px; }

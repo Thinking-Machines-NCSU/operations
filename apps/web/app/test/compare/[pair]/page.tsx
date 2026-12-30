@@ -7,7 +7,7 @@ import { ClubItemRow } from "@/components/club-item";
 import { KeepGoing } from "@/components/keep-going";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
-import { costParts, formatCost } from "@/lib/cost";
+import { costParts, formatCost, searchCounts } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { itemSources } from "@/lib/items";
 import { stopBoth } from "../../actions";
@@ -76,6 +76,7 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
         {[words, meaning].map((run) => {
           const mine = items.filter((i) => i.runId === run.id), others = items.filter((i) => i.runId !== run.id);
           const cost = costParts(run.steps, run.usage?.cost);
+          const n = searchCounts(run.steps);
           const total = Object.keys(run.messageCount ?? {}).length;
           const list = (only: boolean) => mine.filter((i) => !others.some((o) => same(i, o)) === only);
           return (
@@ -90,6 +91,12 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
                   <tr><th>Turning text into vectors</th><td>{formatCost(cost.vectors)}</td></tr>
                 </tbody></table>
               </details>
+              {n.wakes > 0 && (
+                <p className="searched">
+                  {n.searches} search{n.searches === 1 ? "" : "es"} in {n.wakes} wake-up{n.wakes === 1 ? "" : "s"}, <strong>{(n.searches / n.wakes).toFixed(1)} each</strong>
+                  <span className="muted small"> · {n.wakes - n.reviews} for messages, {n.reviews} daily review{n.reviews === 1 ? "" : "s"} · {n.without} without a search</span>
+                </p>
+              )}
               {run.error && <p className="error">{run.error}</p>}
               {([["Only here", list(true)], ["In both", list(false)]] as const).map(([title, rows]) => (
                 <details key={title} open={title === "Only here"}>
@@ -104,7 +111,7 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
 
       {groups.map(([title, list]) => (
         <section key={title} className="group">
-          <h2>{title} <span className="muted small">{list.length}, {list.filter(differs).length} with different results</span></h2>
+          <h2>{title} <span className="muted small">{list.length}, {list.filter(differs).length} with different results{list.length > 0 && ` · regular found nothing ${list.filter((s) => !s.words.length).length} times, vector ${list.filter((s) => !s.meaning.length).length}`}</span></h2>
           {list.length === 0 && <p className="muted small">None yet.</p>}
           {list.map((s, i) => (
             <details key={i} className="compared" open={s.kind === "search" && differs(s)}>
