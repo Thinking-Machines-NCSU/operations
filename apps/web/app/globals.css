@@ -224,10 +224,11 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .tl-body details li { padding: 4px 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
-.club-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
-.club-links a { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 14px; background: var(--surface); font-size: 15px; color: var(--text); text-decoration: none; }
-.club-links a:hover { background: var(--raised); }
-.club-links svg { flex: none; color: var(--muted); }
+.club-links { margin-top: 16px; padding-top: 28px; border-top: 1px solid var(--line); }
+.club-links nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; background: var(--surface); font-size: 13px; line-height: 1.2; color: var(--muted); text-decoration: none; }
+.club-links a:hover { background: var(--raised); color: var(--text); }
+.club-links svg { overflow: visible; }
 @container home (max-width: 860px) {
   .week-day { padding-inline: 4px; }
   .week-event { padding-left: 7px; font-size: 13px; }
@@ -248,6 +249,9 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 @container home (max-width: 600px) {
   .task-roles { grid-template-columns: minmax(0, 1fr); }
   .task-roles > div { display: contents; }
+  /* Four in a row on most phones. */
+  .club-links nav { gap: 8px; }
+  .club-links a { width: 82px; height: 82px; }
 }
 @media (max-width: 700px) { main.home { padding-inline: 16px; } .week-scroll { --past: 16px; } }
 @media (max-width: 700px) and (hover: none), (max-width: 460px) { .week-head .cal-step { display: none; } }
