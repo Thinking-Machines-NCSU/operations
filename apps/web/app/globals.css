@@ -249,9 +249,8 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 @container home (max-width: 600px) {
   .task-roles { grid-template-columns: minmax(0, 1fr); }
   .task-roles > div { display: contents; }
-  /* Four in a row on most phones. */
-  .club-links nav { gap: 8px; }
-  .club-links a { width: 82px; height: 82px; }
+  /* Two rows of three. */
+  .club-links nav { max-width: 290px; margin: 0 auto; }
 }
 @media (max-width: 700px) { main.home { padding-inline: 16px; } .week-scroll { --past: 16px; } }
 @media (max-width: 700px) and (hover: none), (max-width: 460px) { .week-head .cal-step { display: none; } }
