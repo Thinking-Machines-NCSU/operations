@@ -172,7 +172,7 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-body), system-ui, sans-serif; color: var(--muted); }
 .tasks .now { color: var(--text); }
 /* The only color in due soon, so it always means late. */
-.tasks .late { color: #ff3b3b; }
+.tasks .late { color: #e8202a; }
 /* Lighter, to be readable on the warm background. */
 .tasks .mine .late { color: var(--danger); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
@@ -293,7 +293,8 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 /* The club's logo has no circle, so it sits beside an officer's picture instead of over it. */
 .tl-faces .club { background: none; box-shadow: none; }
 .tl-faces * + .club { margin-left: 2px; }
-.tl-faces .club img { width: 22px; height: 22px; border-radius: 0; }
+/* Raised so it looks level with the circles: it's taller, and heavier at the bottom. */
+.tl-faces .club img { position: relative; top: -1.5px; width: 22px; height: 22px; border-radius: 0; }
 .tl-detail { display: block; }
 .tl-body time { display: block; font-size: 14px; color: var(--muted); }
 .tl-body time.new { font-style: italic; color: var(--accent); }
