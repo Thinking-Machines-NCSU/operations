@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Figtree, Space_Grotesk } from "next/font/google";
+import { Figtree } from "next/font/google";
 import { Chat } from "@/components/chat";
 import { SiteHeader } from "@/components/site-header";
 import { ToastProvider } from "@/components/toast";
@@ -7,7 +7,6 @@ import { getOfficer } from "@/lib/auth";
 import "./globals.css";
 
 const body = Figtree({ subsets: ["latin"], variable: "--font-body" });
-const heading = Space_Grotesk({ subsets: ["latin"], variable: "--font-heading" });
 
 export const metadata: Metadata = {
   title: "Operations · Thinking Machines",
@@ -20,7 +19,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Only decides whether to show the bar. Each page still calls requireOfficer() itself.
   const officer = await getOfficer();
   return (
-    <html lang="en" className={`${body.variable} ${heading.variable}`}>
+    <html lang="en" className={body.variable}>
       <body>
         <ToastProvider>
           {officer && <SiteHeader officer={officer} />}
