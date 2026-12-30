@@ -6,7 +6,7 @@ html, body { margin: 0; }
   --w-heading: 600; --w-strong: 500; --w-title: 400; --w-tag: 500; --w-button: 500;
   color-scheme: dark;
   --bg: #161514; --surface: #21201f; --panel: #1f1e1d; --raised: #2e2c2b; --line: #413f3d; --edge: #83807e;
-  --text: #f6f4f3; --muted: #bbb8b5; --accent: #ff6414; --on-accent: #2b1000; --danger: #ff6b70; --soon: #ffd02e; --mine: #4e2412;
+  --text: #f6f4f3; --muted: #bbb8b5; --accent: #ff6414; --on-accent: #2b1000; --danger: #ff6b70; --mine: #4e2412;
   --sidebar: 420px;
 }
 body { background: var(--bg); color: var(--text); font: 16px/1.45 var(--font-body), system-ui, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
@@ -170,7 +170,9 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .week-event strong { font-weight: var(--w-strong); }
 .week-none { margin: 10px 0 0; }
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-body), system-ui, sans-serif; color: var(--muted); }
-.tasks .now { color: var(--soon); }
+.tasks .now { color: var(--text); }
+/* The only color in due soon, so it always means late. */
+.tasks .late { color: var(--danger); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
 .task-panel { min-width: 0; border-radius: 18px; background: var(--surface); }
 .task-panel + h3 { margin-top: 24px; }
