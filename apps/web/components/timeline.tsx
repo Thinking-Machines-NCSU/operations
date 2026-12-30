@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { markTimelineSeen } from "@/app/timeline-actions";
 import { ItemLink } from "./items";
-import type { TimelineLine, TimelineRow } from "./timeline-rows";
+import type { Face, TimelineLine, TimelineRow } from "./timeline-rows";
 
 const SHOW = 10;
 const REFRESH_MS = 60_000;
@@ -16,12 +16,21 @@ const Line = ({ line }: { line: TimelineLine }) => (
   </>
 );
 
-/** An officer and their own agent, overlapping, like co-authors on GitHub. */
-const Pair = ({ who, picture, agent }: { who: string } & NonNullable<TimelineRow["pair"]>) => (
-  <span className="tl-pair" aria-hidden="true">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    {picture ? <img src={picture} alt="" width={20} height={20} referrerPolicy="no-referrer" /> : <span>{who.charAt(0).toUpperCase()}</span>}
-    <span>{agent.charAt(0).toUpperCase()}</span>
+const initial = (name: string) => name.charAt(0).toUpperCase();
+
+/** Whoever did it. An officer and their own agent overlap, like co-authors on GitHub. */
+const Faces = ({ faces }: { faces: Face[] }) => (
+  <span className="tl-faces" aria-hidden="true">
+    {faces.map((f) => (
+      <span key={f.kind} className={f.kind}>
+        {f.kind === "google" ? (
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16v14H4zM4 11h16M8 3v4M16 3v4" /></svg>
+        ) : f.kind === "officer" && f.picture ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={f.picture} alt="" width={20} height={20} referrerPolicy="no-referrer" />
+        ) : initial(f.name)}
+      </span>
+    ))}
   </span>
 );
 
@@ -66,7 +75,7 @@ export function Timeline({ rows, seenAt }: { rows: TimelineRow[]; seenAt: string
             <li key={r.id}>
               <span className={`tl-dot${r.role ? ` role-${r.role}` : ""}`} aria-hidden="true" />
               <div className="tl-body">
-                {r.pair && <Pair who={r.who} {...r.pair} />}<strong>{r.who}</strong>{" "}
+                <Faces faces={r.faces} /><strong>{r.who}</strong>{" "}
                 {r.summary ? (
                   <>
                     {r.summary}

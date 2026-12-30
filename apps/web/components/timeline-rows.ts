@@ -3,6 +3,8 @@ import type { ActivityEntry } from "@/lib/activity";
 import { activityTime } from "./dates";
 
 export type TimelineLine = { id: string; text: string; detail: string | null; /** Opens this item's sidebar. */ itemId: string | null; /** Or goes to this page. */ href: string | null };
+/** Google Calendar doesn't say which person made an edit, so it has a face of its own. */
+export type Face = { kind: "officer"; name: string; picture: string | null } | { kind: "agent"; name: string } | { kind: "google" };
 export type TimelineRow = {
   /** The oldest entry in it, so a row keeps its identity while newer entries join. */
   id: string;
@@ -10,8 +12,8 @@ export type TimelineRow = {
   at: string;
   time: string;
   who: string;
-  /** The officer's picture (null if there's none) and their own agent's name, when it did this with them. */
-  pair: { picture: string | null; agent: string } | null;
+  /** Whoever did it: two when an officer's own agent did it with them. */
+  faces: Face[];
   role: ClubRole | null;
   byMe: boolean;
   /** One line, or a summary with its lines folded under it. */
@@ -72,6 +74,12 @@ function summarize(entries: ActivityEntry[]) {
   return `${VERBS[entries[0]!.action] ?? "handled"} ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
 }
 
+function facesOf(actor: ActivityEntry["actor"]): Face[] {
+  if (actor.kind === "google") return [{ kind: "google" }];
+  if (actor.kind === "agent") return [{ kind: "agent", name: "Agent" }];
+  return [{ kind: "officer", name: actor.name, picture: actor.avatarUrl }, ...(actor.via ? [{ kind: "agent" as const, name: actor.via }] : [])];
+}
+
 const actorKey = (e: ActivityEntry) => (e.actor.kind === "officer" ? `officer:${e.actor.id ?? e.actor.name}:${e.actor.via ?? ""}` : e.actor.kind);
 
 /** Entries, newest first, as rows to read. A replay can write hundreds at once, so runs of the same thing are folded. */
@@ -91,7 +99,7 @@ export function timelineRows(entries: ActivityEntry[], officerId: string): Timel
       at: newest.at.toISOString(),
       time: activityTime(newest.at),
       who: newest.actor.kind === "agent" ? "Agent" : newest.actor.kind === "google" ? "Someone" : newest.actor.via ? `${newest.actor.name.split(" ")[0]} + ${newest.actor.via}` : newest.actor.name,
-      pair: newest.actor.kind === "officer" && newest.actor.via ? { picture: newest.actor.avatarUrl, agent: newest.actor.via } : null,
+      faces: facesOf(newest.actor),
       role: roles.size === 1 ? [...roles][0]! : null,
       byMe: newest.actor.kind === "officer" && newest.actor.id === officerId,
       summary: group.length > 1 ? summarize(group) : null,

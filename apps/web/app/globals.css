@@ -211,9 +211,12 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .tl-dot.tl-dot { background: currentColor; }
 .tl-body a { color: inherit; text-decoration: none; }
 .tl-body a:hover { text-decoration: underline; }
-.tl-pair { display: inline-flex; margin-right: 6px; vertical-align: -4px; }
-.tl-pair > * { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: var(--w-tag); box-shadow: 0 0 0 2px var(--bg); }
-.tl-pair > :last-child { margin-left: -6px; background: var(--accent); color: var(--bg); }
+/* As tall as a line of text, so they sit in the middle of it. */
+.tl-faces { display: inline-flex; align-items: center; height: 1.45em; margin-right: 6px; vertical-align: top; }
+.tl-faces > * { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: var(--w-tag); line-height: 1; box-shadow: 0 0 0 2px var(--bg); }
+.tl-faces > * + * { margin-left: -6px; }
+.tl-faces .agent { background: var(--accent); color: var(--bg); }
+.tl-faces img { display: block; border-radius: 50%; }
 .tl-detail { display: block; }
 .tl-body time { display: block; font-size: 14px; color: var(--muted); }
 .tl-body time.new { font-style: italic; color: var(--accent); }
