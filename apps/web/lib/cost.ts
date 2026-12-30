@@ -29,6 +29,9 @@ export function costParts(steps: TestStep[], total: number | undefined) {
 /** How often the agent searched. It wakes up once per batch of messages and for each daily review. */
 export function searchCounts(steps: TestStep[]) {
   const wakes = [...new Set(steps.filter((s) => s.text?.startsWith("Input (")).map((s) => s.batch))];
-  const perWake = wakes.map((b) => steps.filter((s) => s.batch === b).flatMap((s) => s.toolCalls ?? []).filter((c) => c.name === "search").length);
-  return { wakes: wakes.length, reviews: wakes.filter((b) => b.includes("daily review")).length, searches: perWake.reduce((a, b) => a + b, 0), without: perWake.filter((n) => n === 0).length };
+  const calls = wakes.map((b) => steps.filter((s) => s.batch === b).flatMap((s) => s.toolCalls ?? []).filter((c) => c.name === "search"));
+  // Past its limit of lookups, a search is refused.
+  const refused = calls.flat().filter((c) => c.result.startsWith("No lookups left")).length;
+  const perWake = calls.map((c) => c.filter((x) => !x.result.startsWith("No lookups left")).length);
+  return { wakes: wakes.length, reviews: wakes.filter((b) => b.includes("daily review")).length, refused, searches: perWake.reduce((a, b) => a + b, 0), without: perWake.filter((n) => n === 0).length };
 }

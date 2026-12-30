@@ -16,8 +16,13 @@ import type { ToolContext } from "./tools";
 export const DEFAULT_LIMIT = 6, MAX_LIMIT = 15;
 /** Taken from each kind of search before choosing. */
 const POOL = 30;
-/** Results that don't fit, still shown: without the date in the query, or when nothing fits the filters. */
-const EXTRA = 2, FALLBACK = 3;
+/** Results from other days, still shown when the date was only in the query. */
+const EXTRA = 2;
+/** A result needs to be at least this strong next to the best match anywhere, by words or by meaning. Without it, a search
+ * of just a few things, like tasks, returns whatever is there. */
+const WEAK = { words: 0.35, meaning: 0.6 };
+/** Stand-ins for "no start" and "no end". Far enough to include everything, and still normal dates a week either side. */
+const EARLIEST = "1970-01-01", LATEST = "2999-12-31";
 const LOGGED = 40;
 
 type Type = NonNullable<SearchOptions["types"]>[number];
@@ -86,13 +91,14 @@ async function meaningIfUp(text: string, ctx: ToolContext) {
   }
 }
 
-type Ranked = { hit: Hit; words?: number; meaning?: number; score: number };
+/** `strength` is the search's own score, which `score` (from the two places) leaves out. */
+type Ranked = { hit: Hit; words?: number; meaning?: number; score: number; strength: { words?: number; meaning?: number } };
 /** One list from both: what either kind puts near the top rises, and what both found rises most. */
 function merge(words: Hit[], meaning: Hit[]): Ranked[] {
   const all = new Map<string, Ranked>();
   for (const [kind, hits] of [["words", words], ["meaning", meaning]] as const) hits.forEach((hit, i) => {
-    const had = all.get(keyOf(hit)) ?? { hit, score: 0 };
-    all.set(keyOf(hit), { ...had, [kind]: i + 1, score: had.score + 1 / (60 + i + 1) });
+    const had = all.get(keyOf(hit)) ?? { hit, score: 0, strength: {} };
+    all.set(keyOf(hit), { ...had, [kind]: i + 1, score: had.score + 1 / (60 + i + 1), strength: { ...had.strength, [kind]: hit.score } });
   });
   return [...all.values()].sort((a, b) => b.score - a.score);
 }
@@ -114,7 +120,7 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   const text = /\p{L}{2,}/u.test(rest) ? rest : query;
   const written = days.map((d) => nearest(d, ctx.at)).sort();
   const strict = Boolean(options.from || options.to);
-  const from = options.from ?? (strict ? "0000-01-01" : written[0]), to = options.to ?? (strict ? "9999-12-31" : written.at(-1));
+  const from = options.from ?? (strict ? EARLIEST : written[0]), to = options.to ?? (strict ? LATEST : written.at(-1));
 
   const [vector, info] = await Promise.all([meaningIfUp(text, ctx), describeAll(ctx)]);
   const rightType = (id: string) => !options.types?.length || options.types.includes(info.get(id)?.type as Type);
@@ -126,6 +132,10 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   const narrowed = Boolean(options.types?.length || from);
   // Searched on their own too, so a good match isn't missed because 30 others came first.
   const [everything, fitting] = await Promise.all([search(), narrowed ? search([...info.keys()].filter((id) => rightType(id) && rightDate(id))) : null]);
+
+  const top = (kind: "words" | "meaning") => Math.max(0, ...everything.map((r) => r.strength[kind] ?? 0));
+  const best = { words: top("words"), meaning: top("meaning") };
+  const isStrong = ({ strength: s }: Ranked) => (s.words ?? 0) > 0 && s.words! >= best.words * WEAK.words || (s.meaning ?? 0) > 0 && s.meaning! >= best.meaning * WEAK.meaning;
 
   const pool = new Map<string, Ranked>();
   for (const r of [...(fitting ?? []), ...everything]) if (!pool.has(keyOf(r.hit))) pool.set(keyOf(r.hit), r);
@@ -140,20 +150,21 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   });
   const when = (r: Ranked) => info.get(keyOf(r.hit))?.when;
   const asked = from && to ? (from === to ? short(from) : `${options.from || !strict ? short(from) : "any day"} to ${options.to || !strict ? short(to) : "any day"}`) : "";
-  const typed = usable.filter((r) => rightType(keyOf(r.hit)));
+  const typed = usable.filter((r) => rightType(keyOf(r.hit)) && isStrong(r));
   const fit = typed.filter((r) => rightDate(keyOf(r.hit)));
   for (const r of usable) {
     const id = keyOf(r.hit);
     if (!rightType(id)) reasons.set(id, `Not one of the types asked for (${options.types!.join(", ")})`);
     else if (!rightDate(id)) reasons.set(id, `Not about ${asked}${when(r) ? `: this is from ${short(when(r)!)}` : ""}`);
+    else if (!isStrong(r)) reasons.set(id, "Too weak a match next to the best one");
   }
 
   let chosen = fit;
   if (options.order === "newest") {
     // Sorting everything would put barely related news first, so only the better matches are sorted.
-    const best = fit.slice(0, Math.max(12, limit * 2));
-    for (const r of fit.slice(best.length)) reasons.set(keyOf(r.hit), "Too weak a match to sort by date");
-    chosen = best.sort((a, b) => (when(b) ?? "").localeCompare(when(a) ?? ""));
+    const better = fit.slice(0, Math.max(12, limit * 2));
+    for (const r of fit.slice(better.length)) reasons.set(keyOf(r.hit), "Too weak a match to sort by date");
+    chosen = better.sort((a, b) => (when(b) ?? "").localeCompare(when(a) ?? ""));
   }
   const cut = chosen.slice(limit);
   for (const r of cut) reasons.set(keyOf(r.hit), `Past the ${limit} it gets`);
@@ -161,14 +172,14 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   let note: string | undefined;
   const sentWhy = new Map(chosen.map((r) => [keyOf(r.hit), r.words && r.meaning ? "Found both ways" : r.words ? "Found by words" : "Found by meaning"]));
   if (narrowed && !chosen.length) {
-    chosen = usable.slice(0, FALLBACK);
-    note = "Nothing matched the dates or types, so these are the closest without them";
-    for (const r of chosen) sentWhy.set(keyOf(r.hit), "Closest without the dates or types");
-  } else if (from && !strict && chosen.length < limit) {
+    note = "Nothing matched with those dates or types. It may be somewhere else: search without them to look everywhere";
+  }
+  if (from && !strict && chosen.length < limit) {
     // A date in the query is a strong hint, not a rule.
     const extra = typed.filter((r) => !fit.includes(r)).slice(0, Math.min(EXTRA, limit - chosen.length));
     for (const r of extra) sentWhy.set(keyOf(r.hit), "A good match from another day");
     chosen = [...chosen, ...extra];
+    if (chosen.length) note = undefined;
   }
 
   const sent = new Set(chosen.map((r) => keyOf(r.hit)));

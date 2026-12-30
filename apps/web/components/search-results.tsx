@@ -40,7 +40,7 @@ export function SearchResults({ steps }: { steps: TestStep[] }) {
   const used = made.filter((s) => options(s).length > 0).length;
   return (
     <section className="group">
-      <p className="searched">{n.searches} search{n.searches === 1 ? "" : "es"} in {n.wakes} wake-up{n.wakes === 1 ? "" : "s"}, <strong>{(n.searches / Math.max(1, n.wakes)).toFixed(1)} each</strong> <span className="muted small">· {used} used dates, types or order</span></p>
+      <p className="searched">{n.searches} search{n.searches === 1 ? "" : "es"} in {n.wakes} wake-up{n.wakes === 1 ? "" : "s"}, <strong>{(n.searches / Math.max(1, n.wakes)).toFixed(1)} each</strong> <span className="muted small">· {used} used dates, types or order{n.refused > 0 && ` · ${n.refused} more refused, over the limit`}</span></p>
       {([["Searches it made", made], ["Looking for anything related to new messages", all.filter((s) => s.kind === "related")]] as const).map(([title, list]) => (
         <div key={title} className="group">
           <h2>{title} <span className="muted small">{list.length}</span></h2>

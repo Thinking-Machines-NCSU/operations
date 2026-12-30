@@ -100,11 +100,11 @@ export const LOOKUP_TOOL_DEFS: ToolDef[] = [
 ];
 
 /** The search for runs that use both kinds together. */
-export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has: Drive docs, past messages, email, GitHub activity, and all tasks, events and memories, including finished ones. Matches words and meaning, and returns the best matches with short excerpts. Set the options whenever you know what you're after: they keep out things from other weeks and of other kinds.", {
+export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has: Drive docs, past messages, email, GitHub activity, and all tasks, events and memories, including finished ones. Matches words and meaning, and returns the best matches with short excerpts. The query alone is enough, and it's the best start when you don't know where something is or when it came up. The other options are only for narrowing down: set one when you're sure of it, because everything outside it is left out. The current tasks and upcoming events are already in front of you, so don't search for those.", {
   query: { type: "string", description: "What it's about, in a few specific words, e.g. \"meeting slides\". Put dates in from and to, not here." },
   from: { type: "string", description: "Only things about or from this day on. YYYY-MM-DD. For one day, give the same from and to." },
   to: { type: "string", description: "Only things about or from this day or earlier. YYYY-MM-DD." },
-  types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Leave out to search everything." },
+  types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Leave out to search everything, which is usually best: the same thing often comes up in a doc, a message and an email." },
   order: { type: "string", enum: ["best", "newest"], description: "best match first (default), or newest first when you want the latest of something, e.g. the last newsletter." },
   limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT, description: `How many results, ${DEFAULT_LIMIT} if left out. Ask for more only on a broad topic.` },
 }, ["query"]);
@@ -332,7 +332,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       const hits = await find("search", str(a, "query", true)!, ctx, ctx.finder.mode === "combined" ? searchOptions(a) : undefined);
       const note = ctx.finder.mode === "combined" ? ctx.finder.ranked.at(-1)?.note : undefined; // It also says how a date in the query was read.
       markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
-      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n").replace(/^(?=.)/, note ? `(${note})\n` : "") || "Nothing found";
+      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n").replace(/^(?=.)/, note ? `(${note})\n` : "") || (note ? `Nothing found. ${note}.` : "Nothing found");
     }
     case "read":
       return readRef(str(a, "ref", true)!, ctx);
