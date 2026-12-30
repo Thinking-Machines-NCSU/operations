@@ -5,7 +5,8 @@ import { AGENT, saveChange, saveNew } from "../activity";
 import { getDb } from "../db";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
-import { excerpt, lookupLoosely, ownedBy, type Capture, type Hit } from "./lookup";
+import { find, type Finder } from "./find";
+import { excerpt, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
 
@@ -116,6 +117,8 @@ export type ToolContext = {
   /** "Now" for the agent. */
   at: Date;
   mail: Mail;
+  /** Which kind of search it uses. */
+  finder: Finder;
   /** The daily review may change an item because of the date alone, with nothing to cite. */
   review?: boolean;
 };
@@ -302,7 +305,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
   });
   switch (name) {
     case "search": {
-      const hits = await lookupLoosely(str(a, "query", true)!, ctx, 6);
+      const hits = await find("search", str(a, "query", true)!, ctx);
       markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
       return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n") || "Nothing found";
     }

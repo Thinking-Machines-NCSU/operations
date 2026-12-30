@@ -24,7 +24,7 @@ export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\u
 const searchableFile = and(isNull(driveFiles.removedAt), sql`${driveFiles.name} not ilike '%(responses)%'`);
 export const visibleFiles = (at: Date) => and(searchableFile, lte(driveFiles.createdTime, at));
 
-type Scope = { runId: string | null; channelIds: string[]; since: Date; at: Date };
+export type Scope = { runId: string | null; channelIds: string[]; since: Date; at: Date };
 
 /** File and repo names as words too: "kv_cacheDemo.ipynb" → "kv cache Demo ipynb". Postgres takes the whole name for one word. */
 const nameWords = (name: SQL | AnyColumn) => sql`regexp_replace(regexp_replace(${name}, ${"([a-z0-9])([A-Z])"}::text, ${"\\1 \\2"}::text, 'g'), ${"[_./-]+"}::text, ' ', 'g')`;
@@ -105,6 +105,12 @@ export async function lookup(text: string, scope: Scope, limit: number, shortest
     select kind, id, words, rarest, score from distinct_text order by score desc, id limit ${limit}
   `)) as unknown as { kind: "doc" | "message" | "item"; id: string; words: string[]; rarest: number; score: number }[];
 
+  return withContent(rows);
+}
+
+/** Loads the doc sections and items that a search found. */
+export async function withContent(rows: { kind: "doc" | "message" | "item"; id: string; words: string[]; rarest: number; score: number }[]): Promise<Hit[]> {
+  const db = getDb();
   const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id);
   const docs = ids("doc").length
     ? await db

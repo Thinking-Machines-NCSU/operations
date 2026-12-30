@@ -1,12 +1,15 @@
 import "server-only";
-import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFiles, driveSections, officers, testRuns, type Capture, type ClubItem, type TestStep } from "@operations/core";
+import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFiles, driveSections, officers, SEARCH_MODES, testRuns, type Capture, type ClubItem, type SearchMode, type TestStep } from "@operations/core";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
 import { CLUB_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
 import { changesOnly } from "../drive/text";
+import { find, type Finder } from "./find";
+import { embedMissing } from "./meaning";
 import { repoLines } from "../github/digest";
 import { GITHUB_CHANNEL } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
@@ -31,11 +34,10 @@ const HISTORY_DAYS = 60;
 const BRIEF_DAYS = 14;
 /** Searches and reads per batch. */
 const MAX_LOOKUPS = 4;
-/** Automatic pointers per batch, and how strong a match must be to be worth a line. "It looks good" matches plenty, but
- * only on everyday words. */
+/** Automatic pointers per batch. */
 const MAX_POINTERS = 4;
-const MIN_POINTER_SCORE = 5;
-const MIN_POINTER_RARITY = 4.5;
+/** After this long, a run pauses before its next batch. Vercel stops a server call at five minutes. */
+const PAUSE_AFTER_MS = Number(process.env.RUN_PAUSE_MS) || 130_000;
 /** Most recently changed memories shown to the agent; search finds the rest. */
 const MAX_MEMORIES = 40;
 /** Things officers deleted that the agent is told not to add again. */
@@ -244,19 +246,18 @@ async function dateHeader(at: Date, docs: DocRefs) {
   return lines.join("\n");
 }
 
-/** Things that share distinctive words with the new messages and aren't already in the prompt. Costs no model call. */
+/** Things that look related to the new messages and aren't already in the prompt. Costs no model call. */
 async function pointers(newRefs: MessageRef[], prompt: string, ctx: ToolContext) {
-  const hits = await lookup(newRefs.map((r) => changesOnly(r.capture.text)).join("\n"), ctx, 20);
+  const hits = await find("related", newRefs.map((r) => changesOnly(r.capture.text)).join("\n"), ctx);
   const lines: string[] = [];
   for (const h of hits) {
-    if (h.score < MIN_POINTER_SCORE || h.rarest < MIN_POINTER_RARITY || h.words.length < 2) continue;
     const line = describeHit(h, ctx, 110);
     const ref = line.split(" ")[0]!;
     if (!line || new RegExp(`(^|\\W)${ref}\\b`, "m").test(prompt)) continue;
     lines.push(line);
     if (lines.length === MAX_POINTERS) break;
   }
-  return lines.length ? `\nPossibly related (matched by words):\n${lines.join("\n")}` : "";
+  return lines.length ? `\nPossibly related (matched by ${ctx.finder.mode}):\n${lines.join("\n")}` : "";
 }
 
 async function officerList() {
@@ -270,18 +271,54 @@ async function officerList() {
 // ---------------------------------------------------------------------------------------------
 
 /** Starts a run, or returns null if one is already going. Only one at a time, so a repeated submit can't pay twice. */
-export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean }) {
+export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean; search?: SearchMode; compare?: boolean }) {
   const model = llmConfig().model;
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('test_runs:start'))`);
     const [active] = await tx.select({ id: testRuns.id }).from(testRuns).where(eq(testRuns.status, "running")).limit(1);
     if (active) return null;
-    const [run] = await tx
-      .insert(testRuns)
-      .values({ model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, live: opts.live ?? false, createdById: opts.officerId })
-      .returning();
-    return run!;
+    const values = { model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, live: opts.live ?? false, createdById: opts.officerId };
+    const pairId = opts.compare ? randomUUID() : null;
+    return tx.insert(testRuns).values(opts.compare ? SEARCH_MODES.map((search) => ({ ...values, search, pairId })) : [{ ...values, search: opts.search ?? "words" }]).returning();
   });
+}
+
+/** Runs that were just created. Two being compared go at the same time, after everything they'll search is ready. */
+export async function startRuns(runs: { id: string }[]) {
+  if (runs.length > 1) {
+    try {
+      await prepareSearch(runs[1]!.id);
+    } catch (e) {
+      const error = `Couldn't get vector search ready: ${e instanceof Error ? e.message : String(e)}`;
+      for (const { id } of runs) await getDb().update(testRuns).set({ status: "failed", error, finishedAt: new Date() }).where(and(eq(testRuns.id, id), eq(testRuns.status, "running")));
+      return;
+    }
+  }
+  await Promise.all(runs.map((r) => executeTestRun(r.id)));
+}
+
+/** Imports the messages and works out what everything means. The cost goes on this run. */
+async function prepareSearch(runId: string) {
+  const [run] = await getDb().select().from(testRuns).where(eq(testRuns.id, runId));
+  if (!run) return;
+  const { since, to } = datesOf(run);
+  await importDiscord(run.channelIds, since, to);
+  const cost = await embedMissing({ runId, channelIds: run.channelIds, since, at: to });
+  await getDb().update(testRuns).set({ usage: { input: 0, output: 0, cachedInput: 0, cost } }).where(eq(testRuns.id, runId));
+}
+
+const datesOf = (run: { fromDate: string; toDate: string }) => ({
+  from: easternMidnight(run.fromDate), to: easternMidnight(addDays(run.toDate, 1)), since: easternMidnight(addDays(run.fromDate, -HISTORY_DAYS)),
+});
+
+async function importDiscord(channelIds: string[], since: Date, to: Date) {
+  await saveMessagesAsCaptures((await Promise.all(channelIds.filter((id) => id in CLUB_CHANNELS).map((id) => fetchChannelMessages(id, since, to)))).flat());
+}
+
+/** Goes on with a paused run. Only one caller gets it, however many pages are open. */
+export async function continueTestRun(runId: string) {
+  const [run] = await getDb().update(testRuns).set({ pausedAt: null }).where(and(eq(testRuns.id, runId), eq(testRuns.status, "running"), isNotNull(testRuns.pausedAt))).returning({ id: testRuns.id });
+  return run ?? null;
 }
 
 /** The runner checks this before every model call. Also clears a run whose server died midway. */
@@ -373,16 +410,17 @@ export async function executeTestRun(runId: string) {
   /** Whose items and briefs this run works on. */
   const scope = run.live ? null : run.id;
   // Cost becomes undefined if any call has no reported cost, so a total is never silently too low.
-  const total: { input: number; output: number; cachedInput: number; cost?: number } = { input: 0, output: 0, cachedInput: 0, cost: 0 };
+  const total: { input: number; output: number; cachedInput: number; cost?: number } = run.usage ?? { input: 0, output: 0, cachedInput: 0, cost: 0 };
+  const started = Date.now();
+  const finder: Finder = { mode: run.search, compare: Boolean(run.pairId), log: [], paid: (cost) => { if (total.cost !== undefined) total.cost += cost; } };
+  /** What was searched since the last step, to save with the next one. */
+  const searched = () => (finder.log.length ? { searches: finder.log.splice(0) } : {});
   try {
-    const from = easternMidnight(run.fromDate);
-    const to = easternMidnight(addDays(run.toDate, 1));
-    const since = easternMidnight(addDays(run.fromDate, -HISTORY_DAYS));
+    const { from, to, since } = datesOf(run);
 
     // 1. Import from Discord (saved as captures, so sources can be shown on hover), with some history for context.
     // Drive changes and email are already saved as they happen.
-    const fetched = (await Promise.all(run.channelIds.filter((id) => id in CLUB_CHANNELS).map((id) => fetchChannelMessages(id, since, to)))).flat();
-    await saveMessagesAsCaptures(fetched);
+    if (!run.pairId && !run.batchesDone) await importDiscord(run.channelIds, since, to);
     const msgs = await db
       .select()
       .from(captures)
@@ -409,7 +447,10 @@ export async function executeTestRun(runId: string) {
     const emails = await loadEmails(msgs);
     const batches = separateOutsideMail(splitIntoBatches(fresh), emails);
     const seen = refs.filter((r) => !fresh.includes(r) && (!fresh[0] || r.capture.postedAt! <= fresh[0].capture.postedAt!));
-    await db.update(testRuns).set({ messageCount: Object.fromEntries(batches.map((b) => [b.key, b.refs.length])) }).where(eq(testRuns.id, runId));
+    // Going on after a pause: these were already handled.
+    if (!run.live) for (const b of batches.slice(0, run.batchesDone)) seen.push(...b.refs);
+    const skip = run.live ? 0 : run.batchesDone;
+    if (!run.batchesDone) await db.update(testRuns).set({ messageCount: { ...run.messageCount, ...Object.fromEntries(batches.map((b) => [b.key, b.refs.length])) } }).where(eq(testRuns.id, runId));
 
     const team = await officerList();
     const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
@@ -473,6 +514,7 @@ export async function executeTestRun(runId: string) {
             reasoning: res.message.reasoning_content,
             toolCalls: results.length ? results : undefined,
             usage: res.usage,
+            ...searched(),
             error: res.finishReason === "length" ? "Reply was cut off at the token limit" : undefined,
           });
         }
@@ -496,7 +538,7 @@ export async function executeTestRun(runId: string) {
       for (const limited of outside.length ? [true, false] : [false]) {
         const batch = `${day}, daily review${limited ? " of outside email" : ""}`;
         const shown = limited ? outside : today.filter((r) => !outside.includes(r));
-        const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen], since, docs, at, lookupsLeft: REVIEW_LOOKUPS, mail: { emails, limited }, review: true };
+        const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen], since, docs, at, lookupsLeft: REVIEW_LOOKUPS, mail: { emails, limited }, finder, review: true };
         const user = [
           await dateHeader(at, docs),
           `\nOfficers:\n${team}`,
@@ -515,6 +557,11 @@ export async function executeTestRun(runId: string) {
 
     // 2. One agent wake-up per batch, and a review once a day is over.
     for (const [n, { key: batch, at, refs: newRefs }] of batches.entries()) {
+      if (n < skip) continue;
+      if (n > skip && Date.now() - started > PAUSE_AFTER_MS) {
+        await db.update(testRuns).set({ usage: total, pausedAt: new Date() }).where(eq(testRuns.id, runId));
+        return;
+      }
       const day = dayKey(at);
       const header = await dateHeader(at, docs);
       const items = await snapshot(scope, day);
@@ -540,7 +587,7 @@ export async function executeTestRun(runId: string) {
 
       // Decided by who sent the messages, before the model sees anything.
       const mail: Mail = { emails, limited: newRefs.some((r) => isOutside(emails, r.capture)) };
-      const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen, ...newRefs], since, docs, at, lookupsLeft: MAX_LOOKUPS, mail };
+      const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen, ...newRefs], since, docs, at, lookupsLeft: MAX_LOOKUPS, mail, finder };
       const earlier = earlierMessages(seen, newRefs, mail, CONTEXT_MESSAGES);
       const prompt = [
         header,
@@ -556,7 +603,7 @@ export async function executeTestRun(runId: string) {
         { role: "system", content: brief ? `${rules}\n\nClub brief (${briefDay}):\n${brief}` : rules },
         { role: "user", content: user },
       ];
-      await appendStep(runId, { batch, text: `Input (${newRefs.length} new message${newRefs.length === 1 ? "" : "s"}):\n${user}` });
+      await appendStep(runId, { batch, text: `Input (${newRefs.length} new message${newRefs.length === 1 ? "" : "s"}):\n${user}`, ...searched() });
 
       if (!(await respond(messages, ctx, MAX_STEPS_PER_BATCH))) return;
       seen.push(...newRefs);
@@ -565,6 +612,7 @@ export async function executeTestRun(runId: string) {
       const next = batches[n + 1];
       const over = easternMidnight(addDays(day, 1)) <= new Date();
       if ((!next || dayKey(next.at) !== day) && over && !(await review(day))) return;
+      await db.update(testRuns).set({ batchesDone: run.live ? 0 : n + 1, usage: total }).where(eq(testRuns.id, runId));
     }
 
     // Leave the status alone if it was stopped during the last call.

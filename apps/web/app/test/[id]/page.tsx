@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { KeepGoing } from "@/components/keep-going";
 import { ClubItemRow } from "@/components/club-item";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
@@ -39,6 +40,9 @@ function Step({ step }: { step: TestStep }) {
   );
 }
 
+/** Continuing a paused run happens here. */
+export const maxDuration = 300;
+
 export default async function TestRunPage({ params }: { params: Promise<{ id: string }> }) {
   await requireAdmin();
   const { id } = await params;
@@ -66,9 +70,10 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
   return (
     <main className="wide">
       {run.status === "running" && <AutoRefresh />}
+      {run.status === "running" && run.pausedAt && <KeepGoing key={run.pausedAt.toISOString()} id={run.id} />}
       <header className="top">
         <h1>{run.fromDate} → {run.toDate}</h1>
-        <Link href="/test">All runs</Link>
+        <span>{run.pairId && <><Link href={`/test/compare/${run.pairId}`}>Compare searches</Link> · </>}<Link href="/test">All runs</Link></span>
       </header>
       <p className="muted small">
         <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link>, replies on <Link href="/replies">Email replies</Link></>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
@@ -85,7 +90,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
       {run.status === "running" && (
         <form action={stopRun}>
           <input type="hidden" name="id" value={run.id} />
-          <SubmitButton pendingText="Stopping…">Stop</SubmitButton> <span className="muted small">Working… this page updates itself.</span>
+          <SubmitButton pendingText="Stopping…">Stop</SubmitButton> <span className="muted small">Working… keep this page open: a long run continues from here.</span>
         </form>
       )}
 

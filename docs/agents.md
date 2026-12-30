@@ -19,3 +19,9 @@ In Supabase, Authentication → OAuth Server:
 ## How it's built
 
 `apps/web/lib/mcp`: `auth.ts` checks the token, `read.ts` and `write.ts` do the work, `server.ts` lists the tools and tells agents how the club organizes things. A token made for an agent only works at the address above, never for the app itself.
+
+## Vector search and comparing runs
+
+On Test runs, **Search** picks how a run looks things up: by words, by meaning (vector search), or both, which replays the same dates twice and shows them side by side. For now only test runs use vector search.
+
+`lib/agent/meaning.ts` sends each doc section, message and item once to OpenAI's `text-embedding-3-small` through OpenRouter, with passwords and keys taken out, and keeps the numbers in the `embeddings` table (pgvector). Long runs pause before Vercel's five-minute limit and go on while their page is open.

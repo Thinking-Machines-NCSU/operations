@@ -2,8 +2,9 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin";
+import { SEARCH_MODES } from "@operations/core";
 import { missingRunSettings } from "@/lib/agent/llm";
-import { RUN_SOURCES, createTestRun, executeTestRun, stopTestRun } from "@/lib/agent/test-run";
+import { RUN_SOURCES, continueTestRun, createTestRun, executeTestRun, startRuns, stopTestRun } from "@/lib/agent/test-run";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -20,11 +21,28 @@ export async function startTestRun(form: FormData) {
 
   if (missingRunSettings().length) redirect("/test?error=setup");
 
-  const run = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live: form.get("live") === "on" });
-  if (!run) redirect("/test?error=running");
+  const live = form.get("live") === "on", compare = form.get("search") === "both";
+  if (live && compare) redirect("/test?error=both");
+
+  const runs = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live, compare, search: SEARCH_MODES.find((m) => m === form.get("search")) });
+  if (!runs) redirect("/test?error=running");
   // Runs after the redirect is sent; the run page refreshes itself while it's going.
-  after(() => executeTestRun(run.id));
-  redirect(`/test/${run.id}`);
+  after(() => startRuns(runs));
+  redirect(compare ? `/test/compare/${runs[0]!.pairId}` : `/test/${runs[0]!.id}`);
+}
+
+/** The open page calls this when a run has paused. */
+export async function keepGoing(id: string) {
+  await requireAdmin();
+  if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return;
+  const run = await continueTestRun(id);
+  if (run) after(() => executeTestRun(run.id));
+}
+
+/** Stops both runs of a comparison. */
+export async function stopBoth(form: FormData) {
+  await requireAdmin();
+  for (const id of form.getAll("id").map(String)) if (/^[0-9a-f-]{36}$/.test(id)) await stopTestRun(id);
 }
 
 export async function stopRun(form: FormData) {

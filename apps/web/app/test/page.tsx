@@ -15,6 +15,7 @@ export const maxDuration = 300;
 const ERRORS: Record<string, string> = {
   input: "Pick at least one source and a valid date range.",
   range: "Keep the range to 31 days or less.",
+  both: "A comparison can't be saved to the club's memory. Untick one of them.",
   running: "A run is already going. Wait for it, or open it below and stop it.",
 };
 
@@ -49,6 +50,13 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         </fieldset>
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
+        <label>Search
+          <select name="search" defaultValue="words">
+            <option value="words">Regular (words)</option>
+            <option value="meaning">Vector (meaning)</option>
+            <option value="both">Both, to compare (runs twice)</option>
+          </select>
+        </label>
         <label className="check"><input type="checkbox" name="live" /> Save to the club&apos;s memory</label>
         <SubmitButton className="primary" pendingText="Starting…">Run</SubmitButton>
       </form>
@@ -62,6 +70,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
               {r.fromDate} → {r.toDate}
             </Link>{" "}
             <span className={`status ${r.status}`}>{r.status}</span>{" "}
+            {r.pairId ? <Link className="small" href={`/test/compare/${r.pairId}`}>{r.search === "words" ? "regular" : "vector"} search, compare</Link> : r.search === "meaning" && <span className="small">vector search</span>}{" "}
             {r.live && <span className="small">saved · </span>}
             <span className="muted small">
               {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}

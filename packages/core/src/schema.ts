@@ -13,6 +13,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 
 // Every table enables RLS with no policies: Supabase's public REST API (anon/publishable key) gets nothing.
@@ -243,7 +244,16 @@ export type TestStep = {
   /** One model call. `cost` is the USD the provider reports charging; absent if it does not report one. */
   usage?: { input: number; output: number; cachedInput?: number; cost?: number };
   error?: string;
+  /** What each kind of search found, when two runs are being compared. */
+  searches?: SearchLog[];
 };
+
+/** How a run searches: by the words themselves, or by what they mean. */
+export const SEARCH_MODES = ["words", "meaning"] as const;
+export type SearchMode = (typeof SEARCH_MODES)[number];
+export type FoundLine = { id: string; label: string; text: string; score: number };
+/** `kind` is a search the agent asked for, or the automatic look for anything related to new messages. */
+export type SearchLog = { kind: "search" | "related"; text: string } & Record<SearchMode, FoundLine[]>;
 
 export const testRuns = pgTable("test_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -254,6 +264,13 @@ export const testRuns = pgTable("test_runs", {
   channelIds: text("channel_ids").array().notNull(),
   fromDate: text("from_date").notNull(),
   toDate: text("to_date").notNull(),
+  search: text("search", { enum: SEARCH_MODES }).notNull().default("words"),
+  /** Shared by two runs of the same dates that are being compared. */
+  pairId: uuid("pair_id"),
+  /** Batches finished so far, so a paused run can go on from there. */
+  batchesDone: integer("batches_done").notNull().default(0),
+  /** Set while it waits to be continued: a server call can only last five minutes. */
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
   /** Messages processed per batch, so the page can show progress. */
   messageCount: jsonb("message_count").$type<Record<string, number>>(),
   steps: jsonb("steps").$type<TestStep[]>().notNull().default(sql`'[]'::jsonb`),
@@ -262,6 +279,13 @@ export const testRuns = pgTable("test_runs", {
   createdById: uuid("created_by_id").references(() => officers.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
+}).enableRLS();
+
+/** What a piece of text means, as numbers, for search. Found by a hash of the text, so edited text gets a new one. */
+export const embeddings = pgTable("embeddings", {
+  hash: text("hash").primaryKey(),
+  embedding: vector("embedding", { dimensions: 1536 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }).enableRLS();
 
 /** Tasks, events, and remembered facts, each tied to its sources. */
