@@ -4,7 +4,7 @@ import { activityTime } from "./dates";
 
 export type TimelineLine = { id: string; text: string; detail: string | null; /** Opens this item's sidebar. */ itemId: string | null; /** Or goes to this page. */ href: string | null };
 /** Google Calendar doesn't say which person made an edit, so it has a face of its own. */
-export type Face = { kind: "officer"; name: string; picture: string | null } | { kind: "agent"; name: string } | { kind: "google" };
+export type Face = { kind: "officer"; name: string; picture: string | null } | /** The club's own agent. */ { kind: "club" } | /** An officer's, like Claude. */ { kind: "agent"; name: string } | { kind: "google" };
 export type TimelineRow = {
   /** The oldest entry in it, so a row keeps its identity while newer entries join. */
   id: string;
@@ -76,8 +76,8 @@ function summarize(entries: ActivityEntry[]) {
 
 function facesOf(actor: ActivityEntry["actor"]): Face[] {
   if (actor.kind === "google") return [{ kind: "google" }];
-  if (actor.kind === "agent") return [{ kind: "agent", name: "Agent" }];
-  return [{ kind: "officer", name: actor.name, picture: actor.avatarUrl }, ...(actor.via ? [{ kind: "agent" as const, name: actor.via }] : [])];
+  if (actor.kind === "agent") return [{ kind: "club" }];
+  return [{ kind: "officer", name: actor.name, picture: actor.avatarUrl }, ...(actor.via ? [actor.via === "Agent" ? { kind: "club" as const } : { kind: "agent" as const, name: actor.via }] : [])];
 }
 
 const actorKey = (e: ActivityEntry) => (e.actor.kind === "officer" ? `officer:${e.actor.id ?? e.actor.name}:${e.actor.via ?? ""}` : e.actor.kind);

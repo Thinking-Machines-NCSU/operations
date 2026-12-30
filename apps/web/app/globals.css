@@ -5,8 +5,8 @@ html, body { margin: 0; }
   /* How heavy text is. Everything not named here is 400. */
   --w-heading: 600; --w-strong: 500; --w-title: 400; --w-tag: 500; --w-button: 500;
   color-scheme: dark;
-  --bg: #1f1b1a; --surface: #2c2625; --panel: #292423; --raised: #3b322f; --line: #463d3a; --edge: #8d7d76;
-  --text: #fbf3ef; --muted: #c4b5ae; --accent: #f4a688; --on-accent: #33160c; --danger: #ff9d8f; --mine: #442f28;
+  --bg: #161514; --surface: #21201f; --panel: #1f1e1d; --raised: #2e2c2b; --line: #413f3d; --edge: #83807e;
+  --text: #f6f4f3; --muted: #bbb8b5; --accent: #ff6414; --on-accent: #2b1000; --danger: #ff6b70; --mine: #4e2412;
   --sidebar: 420px;
 }
 body { background: var(--bg); color: var(--text); font: 16px/1.45 var(--font-body), system-ui, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
@@ -114,7 +114,7 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .add-credits:hover { filter: brightness(1.06); }
 .balance-menu summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: var(--w-title); color: var(--muted); }
 .balance-menu summary:hover, .balance-menu[open] summary { background: var(--panel); }
-.balance-menu.low summary { background: #3f2927; font-weight: var(--w-strong); color: var(--danger); }
+.balance-menu.low summary { background: #432629; font-weight: var(--w-strong); color: var(--danger); }
 .balance-menu .menu-card { display: grid; gap: 12px; box-sizing: border-box; width: 280px; padding: 16px; }
 .balance-menu p { margin: 0; }
 .balance-menu dl { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 0; font-size: 15px; }
@@ -128,8 +128,8 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 }
 
 /* Role colors. No role: neutral. */
-.role, .week-event, .cal-event { background: #4e4642; color: var(--text); }
-.role-president, .role-researcher, .role-treasurer, .role-content_creator, .role-marketing, .role-events { background: #403935; }
+.role, .week-event, .cal-event { background: #494746; color: var(--text); }
+.role-president, .role-researcher, .role-treasurer, .role-content_creator, .role-marketing, .role-events { background: #343331; }
 .role-president { color: #e0d6ca; }
 .role-researcher { color: #c999be; }
 .role-treasurer { color: #e0c16d; }
@@ -160,7 +160,7 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .week-scroll:focus-visible { outline-offset: -2px; }
 .week { --day: calc((100cqw - 2 * var(--past) - (var(--days) - 1) * 6px) / var(--days)); display: flex; gap: 6px; width: max-content; }
 .week-scroll > .week { padding: 4px var(--past); }
-.week-day { flex: none; box-sizing: border-box; width: var(--day); min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #262120; }
+.week-day { flex: none; box-sizing: border-box; width: var(--day); min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #1c1b1a; }
 .week-day { scroll-snap-align: start; }
 .week-day.today { background: var(--raised); }
 .week-label { display: block; margin: 0 4px 8px; font-size: 14px; color: var(--muted); }
@@ -170,7 +170,8 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .week-event strong { font-weight: var(--w-strong); }
 .week-none { margin: 10px 0 0; }
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-heading), system-ui, sans-serif; color: var(--muted); }
-.tasks .now { color: var(--accent); }
+.tasks .now { color: var(--text); }
+.tasks .late { color: var(--danger); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
 .task-panel { min-width: 0; border-radius: 18px; background: var(--surface); }
 .task-panel + h3 { margin-top: 24px; }
@@ -223,10 +224,10 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .meeting li strong { font-weight: var(--w-title); overflow-wrap: anywhere; }
 .meeting-detail { display: none; grid-column: 2; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .meeting-line { padding: 5px 0; }
-.meeting-doc { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #5a4037; font-size: 15px; color: var(--text); text-decoration: none; }
+.meeting-doc { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #6f351d; font-size: 15px; color: var(--text); text-decoration: none; }
 .meeting-doc:hover { filter: brightness(1.15); }
 .meeting-size { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; color: var(--muted); }
-.meeting-size:hover { background: #5a4037; color: var(--text); }
+.meeting-size:hover { background: #6f351d; color: var(--text); }
 .meeting-size path { transition: transform 0.18s ease-out; }
 .meeting-size:hover path:first-child { transform: translate(1.5px, -1.5px); }
 .meeting-size:hover path:last-child { transform: translate(-1.5px, 1.5px); }
@@ -286,6 +287,9 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .tl-faces > * + * { margin-left: -6px; }
 .tl-faces .agent { background: var(--accent); color: var(--bg); }
 .tl-faces img { display: block; border-radius: 50%; }
+/* Its corners may stick out of the circle a little. */
+.tl-faces .club { background: var(--raised); }
+.tl-faces .club img { border-radius: 0; }
 .tl-detail { display: block; }
 .tl-body time { display: block; font-size: 14px; color: var(--muted); }
 .tl-body time.new { font-style: italic; color: var(--accent); }
@@ -295,7 +299,7 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
 .club-links { margin-top: 24px; }
 .club-links nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: #978780; text-decoration: none; transition: color 0.15s, background-color 0.15s; }
+.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: #8d8a87; text-decoration: none; transition: color 0.15s, background-color 0.15s; }
 .club-links a:hover { background: var(--surface); color: var(--text); }
 .club-links svg { overflow: visible; }
 @container home (max-width: 860px) {
@@ -340,7 +344,7 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .cal-key { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 14px; }
 .cal-key span { width: 20px; height: 13px; border-radius: 4px; }
 .cal-key-task { border: 1px dashed var(--edge); }
-.cal-key-event { margin-left: 8px; background: #4e4642; }
+.cal-key-event { margin-left: 8px; background: #494746; }
 .cal-alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 16px; background: var(--surface); font-size: 15px; }
 .calendar ol, .calendar ul { list-style: none; margin: 0; padding: 0; }
 .cal-view { animation: zoom 0.2s ease-out; }
@@ -349,7 +353,7 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .cal-weekdays { padding: 0 3px 4px; font-size: 14px; }
 .cal-weekdays span { padding: 0 11px; }
 .cal-week { position: relative; margin-bottom: 2px; padding: 3px; border-radius: 20px; }
-.cal-day { position: relative; min-height: 112px; border-radius: 16px; background: #262120; }
+.cal-day { position: relative; min-height: 112px; border-radius: 16px; background: #1c1b1a; }
 .cal-day.other { background: none; }
 .cal-day.today { background: var(--raised); }
 .cal-date { display: block; padding: 6px 11px; border-radius: 16px; font-size: 14px; color: var(--muted); text-decoration: none; }
@@ -457,14 +461,14 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 
 /* Short messages with undo */
 .toast-area { position: fixed; z-index: 40; left: 16px; bottom: 16px; max-width: calc(100% - 32px); }
-.toast { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 18px; border-radius: 16px; background: var(--text); color: #2a211e; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
-.toast button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; font-weight: var(--w-button); color: #8a3417; }
-.toast button:hover { background: #ecdfd8; }
+.toast { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 18px; border-radius: 16px; background: var(--text); color: #1e1c1a; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.toast button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; font-weight: var(--w-button); color: #a83c00; }
+.toast button:hover { background: #e4e1df; }
 .toast span { margin-right: 8px; }
 /* The agent: a button in the corner that opens into a bar, with the conversation above it. Stays clear of an open sidebar. */
 .chat { position: fixed; z-index: 25; right: calc(var(--pushed, 0px) + 16px); bottom: 16px; }
 .chat-button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); font-weight: var(--w-title); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
-.chat-button:hover { background: #4a3f3b; }
+.chat-button:hover { background: #434140; }
 .chat-dot { position: absolute; top: -4px; right: -4px; width: 14px; height: 14px; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent); }
 .chat-dot.busy, .chat-step i { animation: breathe 0.8s ease-in-out infinite alternate; }
 .chat-open { display: grid; gap: 8px; width: min(560px, calc(100vw - var(--pushed, 0px) - 32px)); animation: chat-open 0.18s ease-out; transform-origin: 100% 100%; }
@@ -477,7 +481,7 @@ main.calendar { max-width: 1240px; padding: 12px 32px 80px; container-type: inli
 .chat-start { display: grid; gap: 8px; }
 .chat-start p { margin: 0 0 4px; color: var(--muted); }
 .chat-start button { min-height: 44px; border: 0; background: var(--raised); text-align: left; }
-.chat-start button:hover { background: #4a3f3b; }
+.chat-start button:hover { background: #434140; }
 .chat-turns, .chat-turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .chat-turn { gap: 10px; }
 .chat-you { justify-self: end; max-width: 85%; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--mine); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -510,13 +514,13 @@ a.chat-title:hover { text-decoration: underline; }
 .chat-bar .chat-send { background: var(--accent); color: var(--on-accent); }
 .chat-bar .chat-send:hover { background: var(--accent); color: var(--on-accent); filter: brightness(1.06); }
 .chat-bar .chat-send:disabled { background: var(--raised); color: var(--muted); filter: none; opacity: 1; cursor: default; }
-.chat-drop { position: fixed; inset: 12px; z-index: 50; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 24px; background: rgb(31 27 26 / 0.9); font: var(--w-heading) 22px var(--font-heading), system-ui, sans-serif; pointer-events: none; }
+.chat-drop { position: fixed; inset: 12px; z-index: 50; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 24px; background: rgb(22 21 20 / 0.9); font: var(--w-heading) 22px var(--font-heading), system-ui, sans-serif; pointer-events: none; }
 /* Leaves the corner to the agent's button. */
 @media (max-width: 700px) { body:has(.chat) .toast-area { bottom: 76px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* While something loads: gray shapes where it will be. The text that never changes is already there. */
-.bone { display: block; max-width: 100%; margin: 3px 0; border-radius: 7px; background: #453a36; animation: breathe 1.4s ease-in-out infinite alternate; }
+.bone { display: block; max-width: 100%; margin: 3px 0; border-radius: 7px; background: #373533; animation: breathe 1.4s ease-in-out infinite alternate; }
 .day-bone { height: 40px; margin: 0; }
 .event-bone { height: 52px; margin: 0; border-radius: 12px; }
 .bones { display: grid; gap: 10px; }
