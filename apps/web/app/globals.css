@@ -135,7 +135,7 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .role { display: inline-block; padding: 5px 10px; border-radius: 10px; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: center; }
 
 /* Home */
-main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px; container: home / inline-size; }
+main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; container: home / inline-size; }
 .home h1, .home h2 { font-size: 20px; margin: 0 0 12px; }
 .week, .tasks, .sources, .timeline ol, .timeline ul { list-style: none; margin: 0; padding: 0; }
 .week-head { display: flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 8px; }
@@ -143,12 +143,18 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-head h1 { min-width: 132px; margin: 0; }
 .week-head button { padding: 0; border: 0; cursor: pointer; }
 .week-head button:disabled { opacity: 0.4; cursor: default; }
+/* The next event, while the days in view are empty. A long name is cut short, never the date. */
+.week-next { display: flex; align-items: center; min-width: 0; min-height: 44px; margin-left: auto; padding-left: 10px; font-size: 15px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.week-next > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.week-next > :last-child { flex: none; white-space: pre; }
+.week-next strong { font-weight: 600; color: var(--text); }
+.week-next:hover, .week-next[aria-current] { text-decoration: underline; text-underline-offset: 3px; }
 /* The row of days runs past both margins and fades out there. --past is how far. The 8px is for a scrollbar. */
 .week-scroll { --days: 7; --past: clamp(32px, (100vw - var(--pushed, 0px) - 1176px) / 2 - 8px, 120px); margin: -4px calc(-1 * var(--past)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; container-type: inline-size; scroll-snap-type: x proximity; scroll-padding-inline: var(--past); mask: linear-gradient(90deg, transparent, #000 var(--past), #000 calc(100% - var(--past)), transparent); }
 .week-scroll:focus-visible { outline-offset: -2px; }
 .week { --day: calc((100cqw - 2 * var(--past) - (var(--days) - 1) * 6px) / var(--days)); display: flex; gap: 6px; width: max-content; }
 .week-scroll > .week { padding: 4px var(--past); }
-.week-day, .week-next { flex: none; box-sizing: border-box; width: var(--day); min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #262120; }
+.week-day { flex: none; box-sizing: border-box; width: var(--day); min-height: 118px; padding: 10px 7px; border-radius: 16px; background: #262120; }
 .week-day { scroll-snap-align: start; }
 .week-day.today { background: var(--raised); }
 .week-label { display: block; margin: 0 4px 8px; font-size: 14px; color: var(--muted); }
@@ -157,11 +163,6 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .week-event { position: relative; display: grid; align-content: center; min-height: 44px; padding: 8px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 .week-event strong { font-weight: 600; }
 .week-none { margin: 10px 0 0; }
-.week-skip { flex: none; display: grid; place-items: center; width: 26px; color: var(--edge); }
-.week-next { padding: 9px 6px; border: 1px solid var(--line); background: none; }
-/* While the days in view are empty, it stays at the right. The event is as big as on any day; only the card behind it runs off the page and fades. */
-.week-scroll > .has-next { padding-right: 0; }
-.has-next .week-next { position: sticky; right: 0; z-index: 1; width: calc(var(--day) + var(--past)); padding-right: calc(var(--past) + 7px); border-right: 0; border-radius: 16px 0 0 16px; background: #2f2826; box-shadow: -14px 0 18px var(--bg); }
 .tasks { display: grid; gap: 8px; }
 .task { position: relative; display: grid; grid-template: "role title due" auto "role who due" auto / 98px minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 14px; min-height: 66px; padding: 12px 16px 12px 13px; border-radius: 16px; background: var(--surface); color: var(--text); text-decoration: none; }
 .task.mine { background: var(--mine); }
@@ -201,7 +202,6 @@ main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; gap: 32px
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
 @container home (max-width: 860px) {
   .week-day { padding-inline: 4px; }
-  .week-next { padding-left: 3px; }
   .week-event { padding-left: 7px; font-size: 13px; }
 }
 @container home (max-width: 860px) {
