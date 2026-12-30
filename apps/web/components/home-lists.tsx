@@ -24,9 +24,9 @@ const roleClass = (role: Item["role"]) => (role ? ` role-${role}` : "");
 function Due({ date, today }: { date: string | null; today: string }) {
   const { above, number, below } = date ? dayParts(date, today) : { above: "", number: "–", below: "" };
   return (
-    <span className={`task-day${date && date <= today ? " now" : ""}${date && date < today ? " late" : ""}`}>
+    <span className={`task-day${date && date <= today ? " now" : ""}`}>
       <span className="sr-only">{date ? dueLabel(date, today) : "No date"}</span>
-      <span aria-hidden="true">{above}<strong>{number}</strong>{below}</span>
+      <span aria-hidden="true">{date && date < today ? <span className="late">{above}</span> : above}<strong>{number}</strong>{below}</span>
     </span>
   );
 }

@@ -172,7 +172,7 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-body), system-ui, sans-serif; color: var(--muted); }
 .tasks .now { color: var(--text); }
 /* The only color in due soon, so it always means late. */
-.tasks .late { color: var(--danger); }
+.tasks .late { color: var(--accent); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
 .task-panel { min-width: 0; border-radius: 18px; background: var(--surface); }
 .task-panel + h3 { margin-top: 24px; }
