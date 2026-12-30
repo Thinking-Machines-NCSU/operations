@@ -246,14 +246,25 @@ export type TestStep = {
   error?: string;
   /** What each kind of search found, when two runs are being compared. */
   searches?: SearchLog[];
+  /** Everything each combined search found, and what reached the model. */
+  ranked?: RankedSearch[];
 };
 
 /** How a run searches: by the words themselves, or by what they mean. */
 export const SEARCH_MODES = ["words", "meaning"] as const;
 export type SearchMode = (typeof SEARCH_MODES)[number];
+/** A run uses one of those, or both together with dates, types and order the agent can set. */
+export const RUN_SEARCHES = [...SEARCH_MODES, "combined"] as const;
+export type RunSearch = (typeof RUN_SEARCHES)[number];
 export type FoundLine = { id: string; label: string; text: string; score: number };
 /** `kind` is a search the agent asked for, or the automatic look for anything related to new messages. */
 export type SearchLog = { kind: "search" | "related"; text: string } & Record<SearchMode, FoundLine[]>;
+
+export const SEARCH_TYPES = ["docs", "messages", "email", "github", "tasks", "events", "memories"] as const;
+export type SearchOptions = { from?: string; to?: string; types?: (typeof SEARCH_TYPES)[number][]; order?: "best" | "newest"; limit?: number };
+/** `words` and `meaning` are its place in each kind of search, if that kind found it. `why` says why it was sent or left out. */
+export type RankedLine = { id: string; label: string; text: string; when?: string; words?: number; meaning?: number; sent: boolean; why: string };
+export type RankedSearch = { kind: "search" | "related"; query: string; options: SearchOptions; note?: string; found: RankedLine[] };
 
 export const testRuns = pgTable("test_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -264,7 +275,7 @@ export const testRuns = pgTable("test_runs", {
   channelIds: text("channel_ids").array().notNull(),
   fromDate: text("from_date").notNull(),
   toDate: text("to_date").notNull(),
-  search: text("search", { enum: SEARCH_MODES }).notNull().default("words"),
+  search: text("search", { enum: RUN_SEARCHES }).notNull().default("words"),
   /** Shared by two runs of the same dates that are being compared. */
   pairId: uuid("pair_id"),
   /** Batches finished so far, so a paused run can go on from there. */

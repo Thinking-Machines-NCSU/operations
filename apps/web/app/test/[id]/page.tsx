@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { KeepGoing } from "@/components/keep-going";
 import { ClubItemRow } from "@/components/club-item";
+import { SearchResults } from "@/components/search-results";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
 import { ownedBy } from "@/lib/agent/lookup";
@@ -93,6 +94,8 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
           <SubmitButton pendingText="Stopping…">Stop</SubmitButton> <span className="muted small">Working… keep this page open: a long run continues from here.</span>
         </form>
       )}
+
+      <SearchResults steps={run.steps} />
 
       <div className="cols">
         <section>

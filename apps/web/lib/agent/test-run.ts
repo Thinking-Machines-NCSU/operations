@@ -1,5 +1,5 @@
 import "server-only";
-import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFiles, driveSections, officers, SEARCH_MODES, testRuns, type Capture, type ClubItem, type SearchMode, type TestStep } from "@operations/core";
+import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFiles, driveSections, officers, SEARCH_MODES, testRuns, type RunSearch, type Capture, type ClubItem, type TestStep } from "@operations/core";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
@@ -10,6 +10,7 @@ import { meetingSchedule } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
 import { embedMissing } from "./meaning";
+import { noteRelated } from "./together";
 import { repoLines } from "../github/digest";
 import { GITHUB_CHANNEL } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
@@ -18,7 +19,7 @@ import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { lookup, ownedBy, wellFormed } from "./lookup";
 import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
-import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
+import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, SEARCH_WITH_OPTIONS, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
 /** Everything a run can replay: the Discord channels, changes to the club's Drive folder, and the club's email. */
 export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive", [GMAIL_CHANNEL]: "Email", [GITHUB_CHANNEL]: "GitHub (background only)" };
@@ -253,11 +254,15 @@ async function pointers(newRefs: MessageRef[], prompt: string, ctx: ToolContext)
   for (const h of hits) {
     const line = describeHit(h, ctx, 110);
     const ref = line.split(" ")[0]!;
-    if (!line || new RegExp(`(^|\\W)${ref}\\b`, "m").test(prompt)) continue;
+    if (!line || new RegExp(`(^|\\W)${ref}\\b`, "m").test(prompt)) {
+      noteRelated(ctx, h, false, line ? "Already in front of it" : "Email from outside, handled on its own");
+      continue;
+    }
     lines.push(line);
+    noteRelated(ctx, h, true, "Added to its messages");
     if (lines.length === MAX_POINTERS) break;
   }
-  return lines.length ? `\nPossibly related (matched by ${ctx.finder.mode}):\n${lines.join("\n")}` : "";
+  return lines.length ? `\nPossibly related (matched by ${ctx.finder.mode === "combined" ? "words and meaning" : ctx.finder.mode}):\n${lines.join("\n")}` : "";
 }
 
 async function officerList() {
@@ -271,7 +276,7 @@ async function officerList() {
 // ---------------------------------------------------------------------------------------------
 
 /** Starts a run, or returns null if one is already going. Only one at a time, so a repeated submit can't pay twice. */
-export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean; search?: SearchMode; compare?: boolean }) {
+export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean; search?: RunSearch; compare?: boolean }) {
   const model = llmConfig().model;
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('test_runs:start'))`);
@@ -412,9 +417,9 @@ export async function executeTestRun(runId: string) {
   // Cost becomes undefined if any call has no reported cost, so a total is never silently too low.
   const total: { input: number; output: number; cachedInput: number; cost?: number } = run.usage ?? { input: 0, output: 0, cachedInput: 0, cost: 0 };
   const started = Date.now();
-  const finder: Finder = { mode: run.search, compare: Boolean(run.pairId), log: [], paid: (cost) => { if (total.cost !== undefined) total.cost += cost; } };
+  const finder: Finder = { mode: run.search, compare: Boolean(run.pairId), log: [], ranked: [], paid: (cost) => { if (total.cost !== undefined) total.cost += cost; } };
   /** What was searched since the last step, to save with the next one. */
-  const searched = () => (finder.log.length ? { searches: finder.log.splice(0) } : {});
+  const searched = () => ({ ...(finder.log.length ? { searches: finder.log.splice(0) } : {}), ...(finder.ranked.length ? { ranked: finder.ranked.splice(0) } : {}) });
   try {
     const { from, to, since } = datesOf(run);
 
@@ -454,7 +459,7 @@ export async function executeTestRun(runId: string) {
 
     const team = await officerList();
     const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
-    const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS, ...(hasMail ? MAIL_TOOL_DEFS : [])];
+    const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS.map((t) => (run.search === "combined" && t.function.name === "search" ? SEARCH_WITH_OPTIONS : t)), ...(hasMail ? MAIL_TOOL_DEFS : [])];
     const rules = SYSTEM_PROMPT + (hasMail ? MAIL_RULES : "") + (run.channelIds.includes(GITHUB_CHANNEL) ? GITHUB_RULES : "");
 
     /** One paid call: checks the run is still going and under its limit first, and adds up the cost. Null if stopped. */

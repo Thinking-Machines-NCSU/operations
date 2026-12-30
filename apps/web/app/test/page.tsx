@@ -51,10 +51,11 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
         <label>Search
-          <select name="search" defaultValue="words">
-            <option value="words">Regular (words)</option>
-            <option value="meaning">Vector (meaning)</option>
-            <option value="both">Both, to compare (runs twice)</option>
+          <select name="search" defaultValue="combined">
+            <option value="combined">Both together (new)</option>
+            <option value="words">Regular only (words)</option>
+            <option value="meaning">Vector only (meaning)</option>
+            <option value="compare">Regular against vector (runs twice)</option>
           </select>
         </label>
         <label className="check"><input type="checkbox" name="live" /> Save to the club&apos;s memory</label>
@@ -70,7 +71,7 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
               {r.fromDate} → {r.toDate}
             </Link>{" "}
             <span className={`status ${r.status}`}>{r.status}</span>{" "}
-            {r.pairId ? <Link className="small" href={`/test/compare/${r.pairId}`}>{r.search === "words" ? "regular" : "vector"} search, compare</Link> : r.search === "meaning" && <span className="small">vector search</span>}{" "}
+            {r.pairId ? <Link className="small" href={`/test/compare/${r.pairId}`}>{r.search === "words" ? "regular" : "vector"} search, compare</Link> : <span className="small">{{ words: "regular", meaning: "vector", combined: "combined" }[r.search]} search</span>}{" "}
             {r.live && <span className="small">saved · </span>}
             <span className="muted small">
               {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}

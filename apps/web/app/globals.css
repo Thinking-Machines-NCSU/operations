@@ -437,3 +437,12 @@ a.chat-title:hover { text-decoration: underline; }
 .spent td { text-align: right; font-variant-numeric: tabular-nums; }
 .searched { margin: 0 0 12px; }
 .fold-all { font-size: 13px; padding: 4px 10px; margin: 0 0 6px; }
+
+/* What a combined search found, and what reached the agent */
+.fate td, .fate th { text-align: left; vertical-align: top; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+.fate { width: 100%; border-collapse: collapse; margin: 4px 0 14px; table-layout: fixed; }
+.fate col.why { width: 34%; }
+.fate .sent td:first-child { box-shadow: inset 2px 0 var(--accent); }
+.fate td:first-child { padding-left: 10px; }
+.fate .lost { color: var(--muted); }
+.compared .opt { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }

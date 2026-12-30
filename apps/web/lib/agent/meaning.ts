@@ -3,7 +3,7 @@ import { captures, clubItems, driveFiles, driveSections, embeddings } from "@ope
 import { eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { removeSecrets } from "../private";
-import { ownedBy, visibleFiles, withContent, type Hit, type Scope } from "./lookup";
+import { among, ownedBy, visibleFiles, withContent, type Hit, type Scope } from "./lookup";
 
 // Vector search: finds things that mean the same, even in different words. A small model turns each text into 1,536
 // numbers, and texts with similar numbers mean similar things. The numbers are kept in Postgres (pgvector).
@@ -78,18 +78,28 @@ export async function embedMissing(scope: Scope): Promise<number> {
 
 /** The closest matches in meaning. `score` is how close: 1 is the same, and unrelated texts are usually under 0.2. */
 export async function lookupByMeaning(text: string, scope: Scope, limit: number, atLeast: number, paid: (cost: number) => void): Promise<Hit[]> {
+  const near = await meaningOf(text, scope, paid);
+  return near ? closest(near, scope, limit, atLeast) : [];
+}
+
+/** The numbers for a search, after making sure everything it could find has some too. */
+export async function meaningOf(text: string, scope: Scope, paid: (cost: number) => void) {
   const asked = removeSecrets(text).slice(0, MAX_TEXT).trim();
-  if (!asked) return [];
+  if (!asked) return null;
   const [missing, query] = await Promise.all([embedMissing(scope), embed([asked])]);
   paid(missing + query.cost);
-  const near = JSON.stringify(query.vectors[0]);
+  return query.vectors[0]!;
+}
+
+export async function closest(vector: number[], scope: Scope, limit: number, atLeast: number, only?: string[]): Promise<Hit[]> {
+  const near = JSON.stringify(vector);
   const rows = (await getDb().execute(sql`
     with scored as (
       select p.kind, p.id, p.same, (1 - (${embeddings.embedding} <=> ${near}::vector))::float8 as score
       from (${passages(scope)}) p join ${embeddings} on ${embeddings.hash} = p.hash
     ),
     -- Copied decks have the same text; keep one.
-    distinct_text as (select distinct on (kind, same) * from scored where score >= ${atLeast}::float8 order by kind, same, score desc)
+    distinct_text as (select distinct on (kind, same) * from scored where score >= ${atLeast}::float8 and ${among(only)} order by kind, same, score desc)
     select kind, id, score from distinct_text order by score desc, id limit ${limit}
   `)) as unknown as { kind: "doc" | "message" | "item"; id: string; score: number }[];
   return withContent(rows.map((r) => ({ ...r, words: [], rarest: 0 })));

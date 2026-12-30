@@ -1,20 +1,21 @@
 import "server-only";
-import type { FoundLine, SearchLog, SearchMode } from "@operations/core";
+import type { FoundLine, RankedSearch, RunSearch, SearchLog, SearchMode, SearchOptions } from "@operations/core";
+import { findRelated, findTogether, type DocDates } from "./together";
 import { excerpt, lookup, lookupLoosely, type Hit } from "./lookup";
 import { lookupByMeaning } from "./meaning";
 import type { ToolContext } from "./tools";
 
 /** How a run searches. When two runs are being compared, each search is done both ways and logged. */
-export type Finder = { mode: SearchMode; compare: boolean; log: SearchLog[]; paid: (cost: number) => void };
+export type Finder = { mode: RunSearch; compare: boolean; log: SearchLog[]; ranked: RankedSearch[]; docDates?: Promise<DocDates>; meaningDown?: boolean; paid: (cost: number) => void };
 
-const wordsOnly = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+export const wordsOnly = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
 
 const RESULTS = 6;
 /** How strong a match must be for the automatic "possibly related" lines. "It looks good" matches plenty of messages,
  * but only on everyday words. */
-const RELATED = { score: 5, rarity: 4.5, meaning: 0.45 };
+export const RELATED = { score: 5, rarity: 4.5, meaning: 0.45 };
 /** Below this, texts have little to do with each other. */
-const MIN_MEANING = 0.2;
+export const MIN_MEANING = 0.2;
 
 async function run(mode: SearchMode, kind: SearchLog["kind"], text: string, ctx: ToolContext): Promise<Hit[]> {
   if (mode === "words") {
@@ -26,7 +27,7 @@ async function run(mode: SearchMode, kind: SearchLog["kind"], text: string, ctx:
   return hits.map((h) => ({ ...h, words: kind === "search" ? wordsOnly(text) : [] }));
 }
 
-function line(h: Hit, ctx: ToolContext): FoundLine {
+export function line(h: Hit, ctx: ToolContext): FoundLine {
   const score = Math.round(h.score * 100) / 100;
   if (h.kind === "doc") return { id: h.doc.section.id, label: `${h.doc.file.name} › ${h.doc.section.heading}`, text: excerpt(h.doc.section.text, h.words, 160), score };
   if (h.kind === "item") return { id: `${h.item.kind}:${h.item.title}`, label: h.item.kind, text: h.item.title, score };
@@ -34,8 +35,9 @@ function line(h: Hit, ctx: ToolContext): FoundLine {
   return { id: h.captureId, label: m ? `${m.author ?? "Someone"}, ${m.context ?? "message"}, ${m.postedAt!.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" })}` : "message", text: m ? excerpt(m.text, h.words, 160) : "", score };
 }
 
-export async function find(kind: SearchLog["kind"], text: string, ctx: ToolContext): Promise<Hit[]> {
+export async function find(kind: SearchLog["kind"], text: string, ctx: ToolContext, options: SearchOptions = {}): Promise<Hit[]> {
   const { mode, compare, log } = ctx.finder;
+  if (mode === "combined") return kind === "search" ? findTogether(text, options, ctx) : findRelated(text, ctx);
   if (!compare) return run(mode, kind, text, ctx);
   const [words, meaning] = await Promise.all([run("words", kind, text, ctx), run("meaning", kind, text, ctx)]);
   const lines = (hits: Hit[]) => hits.slice(0, RESULTS).map((h) => line(h, ctx));

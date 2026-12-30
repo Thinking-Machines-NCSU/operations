@@ -22,6 +22,6 @@ In Supabase, Authentication → OAuth Server:
 
 ## Vector search and comparing runs
 
-On Test runs, **Search** picks how a run looks things up: by words, by meaning (vector search), or both, which replays the same dates twice and shows them side by side. For now only test runs use vector search.
+On Test runs, **Search** picks how a run looks things up. **Both together** (`lib/agent/together.ts`) merges word matches and meaning matches, and lets the agent set dates, types, order and how many. The run's page lists everything each search found: what went to the model, what was left out, and why. The other choices use one kind alone, or replay the dates twice to compare them. The app's chat and officers' own agents still use word search.
 
 `lib/agent/meaning.ts` sends each doc section, message and item once to OpenAI's `text-embedding-3-small` through OpenRouter, with passwords and keys taken out, and keeps the numbers in the `embeddings` table (pgvector). Long runs pause before Vercel's five-minute limit and go on while their page is open.

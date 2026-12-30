@@ -26,6 +26,9 @@ export const visibleFiles = (at: Date) => and(searchableFile, lte(driveFiles.cre
 
 export type Scope = { runId: string | null; channelIds: string[]; since: Date; at: Date };
 
+/** Limits results to these ids. How rare a word is still counts everything. */
+export const among = (ids?: string[]) => (ids ? sql`id = any(${`{${ids.join(",")}}`}::uuid[])` : sql`true`);
+
 /** File and repo names as words too: "kv_cacheDemo.ipynb" → "kv cache Demo ipynb". Postgres takes the whole name for one word. */
 const nameWords = (name: SQL | AnyColumn) => sql`regexp_replace(regexp_replace(${name}, ${"([a-z0-9])([A-Z])"}::text, ${"\\1 \\2"}::text, 'g'), ${"[_./-]+"}::text, ' ', 'g')`;
 
@@ -66,7 +69,7 @@ function typos(a: string, b: string) {
 const SHORTEST = 2;
 
 /** For a search someone typed: a word nothing mentions also looks for words that start with it, or that it's a typo of. */
-export async function lookupLoosely(text: string, scope: Scope, limit: number) {
+export async function lookupLoosely(text: string, scope: Scope, limit: number, only?: string[]) {
   const near = (await getDb().execute(sql`
     with corpus as materialized (${corpus(scope)}),
     known as materialized (select distinct w from corpus, unnest(tsvector_to_array(title || body)) w),
@@ -77,14 +80,14 @@ export async function lookupLoosely(text: string, scope: Scope, limit: number) {
   const extra = [...new Set(near.map((n) => n.word))].flatMap((word) => near.filter((n) => n.word === word)
     .map(({ other }) => ({ other, off: other.startsWith(word) || word.startsWith(other) ? 0 : typos(word, other) }))
     .filter(({ off }) => off <= (word.length < 7 ? 1 : 2)).sort((a, b) => a.off - b.off || a.other.length - b.other.length).slice(0, 4).map((o) => o.other));
-  return lookup([text, ...extra].join(" "), scope, limit, SHORTEST);
+  return lookup([text, ...extra].join(" "), scope, limit, SHORTEST, only);
 }
 
 /**
  * The best matches for some text across docs, messages and items, as of `at`. Rare words count the most,
  * so "Lars" or "midtraining" outweighs "slides"; a word in a title counts double.
  */
-export async function lookup(text: string, scope: Scope, limit: number, shortest = 3): Promise<Hit[]> {
+export async function lookup(text: string, scope: Scope, limit: number, shortest = 3, only?: string[]): Promise<Hit[]> {
   const db = getDb();
   const rows = (await db.execute(sql`
     with corpus as materialized (${corpus(scope)}
@@ -101,7 +104,7 @@ export async function lookup(text: string, scope: Scope, limit: number, shortest
       from matches m join rarity r using (lexeme) group by m.kind, m.id, m.same
     ),
     -- Copied decks have the same text; keep one.
-    distinct_text as (select distinct on (kind, same) * from scored order by kind, same, score desc)
+    distinct_text as (select distinct on (kind, same) * from scored where ${among(only)} order by kind, same, score desc)
     select kind, id, words, rarest, score from distinct_text order by score desc, id limit ${limit}
   `)) as unknown as { kind: "doc" | "message" | "item"; id: string; words: string[]; rarest: number; score: number }[];
 

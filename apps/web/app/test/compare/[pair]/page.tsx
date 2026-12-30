@@ -48,10 +48,10 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
 
   // Both runs often ask the same thing at the same point, which would show twice.
   const searches = new Map<string, SearchLog & { batch: string; by: SearchMode[] }>();
-  for (const run of [words, meaning]) for (const step of run.steps) for (const s of step.searches ?? []) {
+  for (const [mode, run] of [["words", words], ["meaning", meaning]] as const) for (const step of run.steps) for (const s of step.searches ?? []) {
     const key = `${s.kind}|${step.batch}|${s.text.toLowerCase()}`;
     const had = searches.get(key);
-    if (had) { if (!had.by.includes(run.search)) had.by.push(run.search); } else searches.set(key, { ...s, batch: step.batch, by: [run.search] });
+    if (had) { if (!had.by.includes(mode)) had.by.push(mode); } else searches.set(key, { ...s, batch: step.batch, by: [mode] });
   }
   // In the order things happened, with the searches of one wake-up together.
   const order = [...new Set([...words.steps.map((s) => s.batch), ...meaning.steps.map((s) => s.batch)])].sort((a, b) => a.slice(0, 10).localeCompare(b.slice(0, 10)) || Number(a.includes("daily review")) - Number(b.includes("daily review")));
@@ -76,7 +76,7 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
       )}
 
       <div className="cols">
-        {[words, meaning].map((run) => {
+        {([["words", words], ["meaning", meaning]] as const).map(([mode, run]) => {
           const mine = items.filter((i) => i.runId === run.id), others = items.filter((i) => i.runId !== run.id);
           const cost = costParts(run.steps, run.usage?.cost);
           const n = searchCounts(run.steps);
@@ -84,7 +84,7 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
           const list = (only: boolean) => mine.filter((i) => !others.some((o) => same(i, o)) === only);
           return (
             <section key={run.id} className="group" data-search={run.search}>
-              <h2>{NAMES[run.search]}</h2>
+              <h2>{NAMES[mode]}</h2>
               <p className="muted small"><span className={`status ${run.status}`}>{run.status}</span>{total > 0 && ` · ${run.batchesDone} of ${total} batches`} · <Link href={`/test/${run.id}`}>Step log</Link></p>
               <details className="spent" open>
                 <summary>{formatCost(run.usage?.cost)} <span className="muted small">for the whole run</span></summary>

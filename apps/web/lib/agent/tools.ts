@@ -1,11 +1,12 @@
 import "server-only";
-import { calendarEvents, captures, CLUB_ROLES, clubItems, type ClubItem, type ClubRole, type ClubCalendar } from "@operations/core";
+import { calendarEvents, captures, CLUB_ROLES, clubItems, SEARCH_TYPES, type SearchOptions, type ClubItem, type ClubRole, type ClubCalendar } from "@operations/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { AGENT, saveChange, saveNew } from "../activity";
 import { getDb } from "../db";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
+import { DEFAULT_LIMIT, MAX_LIMIT } from "./together";
 import { excerpt, ownedBy, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
@@ -98,6 +99,16 @@ export const LOOKUP_TOOL_DEFS: ToolDef[] = [
   }, ["ref"]),
 ];
 
+/** The search for runs that use both kinds together. */
+export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has: Drive docs, past messages, email, GitHub activity, and all tasks, events and memories, including finished ones. Matches words and meaning, and returns the best matches with short excerpts. Set the options whenever you know what you're after: they keep out things from other weeks and of other kinds.", {
+  query: { type: "string", description: "What it's about, in a few specific words, e.g. \"meeting slides\". Put dates in from and to, not here." },
+  from: { type: "string", description: "Only things about or from this day on. YYYY-MM-DD. For one day, give the same from and to." },
+  to: { type: "string", description: "Only things about or from this day or earlier. YYYY-MM-DD." },
+  types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Leave out to search everything." },
+  order: { type: "string", enum: ["best", "newest"], description: "best match first (default), or newest first when you want the latest of something, e.g. the last newsletter." },
+  limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT, description: `How many results, ${DEFAULT_LIMIT} if left out. Ask for more only on a broad topic.` },
+}, ["query"]);
+
 // ---------------------------------------------------------------------------------------------
 // Execution against club_items. Validates everything the model sends.
 // ---------------------------------------------------------------------------------------------
@@ -174,6 +185,19 @@ function roleArg(a: Args): ClubRole | undefined {
   const v = str(a, "role");
   if (v && !(CLUB_ROLES as readonly string[]).includes(v)) throw new ToolError(`role must be one of ${CLUB_ROLES.join(", ")}`);
   return v as ClubRole | undefined;
+}
+function searchOptions(a: Args): SearchOptions {
+  const from = dateArg(a, "from"), to = dateArg(a, "to"), order = str(a, "order");
+  if (from && to && from > to) throw new ToolError("from must not be after to");
+  if (order && order !== "best" && order !== "newest") throw new ToolError("order must be best or newest");
+  // Models sometimes send one type as plain text.
+  const types = (a.types === undefined || a.types === null ? [] : Array.isArray(a.types) ? a.types : [a.types]).map((t) => {
+    const type = SEARCH_TYPES.find((x) => x === t);
+    if (!type) throw new ToolError(`types can be ${SEARCH_TYPES.join(", ")}`);
+    return type;
+  });
+  const limit = Number(a.limit ?? DEFAULT_LIMIT);
+  return { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(types.length ? { types } : {}), ...(order ? { order: order as "best" | "newest" } : {}), limit: Number.isInteger(limit) ? limit : DEFAULT_LIMIT };
 }
 async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   const refs = a.sources;
@@ -305,9 +329,10 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
   });
   switch (name) {
     case "search": {
-      const hits = await find("search", str(a, "query", true)!, ctx);
+      const hits = await find("search", str(a, "query", true)!, ctx, ctx.finder.mode === "combined" ? searchOptions(a) : undefined);
+      const note = ctx.finder.mode === "combined" ? ctx.finder.ranked.at(-1)?.note : undefined; // It also says how a date in the query was read.
       markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
-      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n") || "Nothing found";
+      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n").replace(/^(?=.)/, note ? `(${note})\n` : "") || "Nothing found";
     }
     case "read":
       return readRef(str(a, "ref", true)!, ctx);

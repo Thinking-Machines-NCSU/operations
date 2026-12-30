@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin";
-import { SEARCH_MODES } from "@operations/core";
+import { RUN_SEARCHES } from "@operations/core";
 import { missingRunSettings } from "@/lib/agent/llm";
 import { RUN_SOURCES, continueTestRun, createTestRun, executeTestRun, startRuns, stopTestRun } from "@/lib/agent/test-run";
 
@@ -21,10 +21,10 @@ export async function startTestRun(form: FormData) {
 
   if (missingRunSettings().length) redirect("/test?error=setup");
 
-  const live = form.get("live") === "on", compare = form.get("search") === "both";
+  const live = form.get("live") === "on", compare = form.get("search") === "compare";
   if (live && compare) redirect("/test?error=both");
 
-  const runs = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live, compare, search: SEARCH_MODES.find((m) => m === form.get("search")) });
+  const runs = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live, compare, search: RUN_SEARCHES.find((m) => m === form.get("search")) });
   if (!runs) redirect("/test?error=running");
   // Runs after the redirect is sent; the run page refreshes itself while it's going.
   after(() => startRuns(runs));
