@@ -93,7 +93,7 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 /** What's shown on each side of something it reads. */
-const AROUND = 5, MAX_AROUND = 20;
+const AROUND = 5;
 /** Longer changes nearby are cut; reading one shows it in full. */
 const NEARBY_LENGTH = 600;
 /** A linked file up to this long is shown whole. Otherwise, its sections and how each starts. */
@@ -103,20 +103,18 @@ export const LOOKUP_TOOL_DEFS: ToolDef[] = [
   fn("search", "Search everything the club has: Drive docs, past messages, GitHub activity, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
     query: { type: "string", description: "A few specific words, e.g. \"midtraining slides\". Names and topics work best." },
   }, ["query"]),
-  fn("read", `Follow a lead: read one thing in full by its ref. A message (m41) comes with what was said around it, an email with its thread, GitHub activity with what else happened in that repo, and a Drive change with the other changes to that file. Also a doc section (d3), an item with its sources (t2), or a link to a file in the club's Drive.`, {
+  fn("read", "Read one thing in full: a doc section (d3), an item with its sources (t2), a link to a club Drive file, or a message (m41) with what's around it in the same channel, email thread, GitHub repo or Drive file.", {
     ref: { type: "string", description: "A ref, or a docs.google.com link." },
-    before: { type: "integer", minimum: 0, maximum: MAX_AROUND, description: `How many earlier ones to show with a message, ${AROUND} if left out.` },
-    after: { type: "integer", minimum: 0, maximum: MAX_AROUND, description: `How many later ones, ${AROUND} if left out.` },
   }, ["ref"]),
 ];
 
 /** The search for runs that use both kinds together. */
-export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has: Drive docs, past messages, email, GitHub activity, and all tasks, events and memories, including finished ones. Matches words and meaning, and returns the best matches with short excerpts. The query alone is enough, and it's the best start when you don't know where something is or when it came up. The other options are only for narrowing down: set one when you're sure of it, because everything outside it is left out. The current tasks and upcoming events are already in front of you, so don't search for those.", {
-  query: { type: "string", description: "What it's about, in a few specific words, e.g. \"meeting slides\". Put dates in from and to, not here. Leave it out to list everything from a person, place or time, newest first." },
+export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has by words and meaning, including finished tasks. A query alone is enough, and best when you don't know where something is or when it came up. The options only narrow it down: set one when you're sure, because everything outside it is left out. Don't search for current tasks and upcoming events; they're already in front of you.", {
+  query: { type: "string", description: "A few specific words, without dates. Leave out to list everything from a person, place or time, newest first." },
   from: { type: "string", description: "Only things about or from this day on. YYYY-MM-DD. For one day, give the same from and to." },
   to: { type: "string", description: "Only things about or from this day or earlier. YYYY-MM-DD." },
-  types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Leave out to search everything, which is usually best: the same thing often comes up in a doc, a message and an email." },
-  order: { type: "string", enum: ["best", "newest"], description: "best match first (default), or newest first when you want the latest of something, e.g. the last newsletter." },
+  types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Usually best left out: the same thing often comes up in several." },
+  order: { type: "string", enum: ["best", "newest"], description: "best match first (default), or newest first for the latest of something." },
   person: { type: "string", description: "Only things by this person, e.g. \"Edgar\"." },
   place: { type: "string", description: "Only this Discord channel, GitHub repo or Drive file, by name, e.g. \"#announcements\"." },
   limit: { type: "integer", minimum: 1, maximum: MAX_BROWSE, description: `How many results, ${DEFAULT_LIMIT} if left out, up to ${MAX_LIMIT} with a query and ${MAX_BROWSE} without. Ask for more only on a broad topic.` },
@@ -298,13 +296,6 @@ export function describeHit(h: Hit, ctx: ToolContext, length: number) {
   return said(m, excerpt(m.capture.text, h.words, length));
 }
 
-/** How many to show on one side. */
-function around(a: Args, key: "before" | "after") {
-  const n = a[key] === undefined || a[key] === null ? AROUND : Number(a[key]);
-  if (!Number.isInteger(n) || n < 0) throw new ToolError(`${key} must be a whole number`);
-  return Math.min(MAX_AROUND, n);
-}
-
 async function readFile(id: string, ctx: ToolContext) {
   const hits = await sectionsOf(id, ctx.at);
   if (!hits.length) throw new ToolError("That link isn't a file with text in the club's Drive");
@@ -316,8 +307,8 @@ async function readFile(id: string, ctx: ToolContext) {
   ].filter(Boolean).join("\n");
 }
 
-async function readRef(a: Args, ctx: ToolContext) {
-  const ref = str(a, "ref", true)!, linked = linkedFile(ref);
+async function readRef(ref: string, ctx: ToolContext) {
+  const linked = linkedFile(ref);
   if (linked) return readFile(linked, ctx);
   const doc = ctx.docs.get(ref);
   if (doc) return `“${doc.file.name}” ${doc.section.heading}\n${doc.section.text}`;
@@ -327,7 +318,7 @@ async function readRef(a: Args, ctx: ToolContext) {
     const trail = (m: MessageRef) => trailOf(m.capture, ctx.mail.emails.get(m.capture.id)?.threadId);
     const same = ctx.timeline.filter((m) => trail(m) === trail(ctx.timeline[i]!));
     const at = same.indexOf(ctx.timeline[i]!);
-    const shown = same.slice(Math.max(0, at - around(a, "before")), at + around(a, "after") + 1);
+    const shown = same.slice(Math.max(0, at - AROUND), at + AROUND + 1);
     const nearby = (m: MessageRef) => {
       const text = changesOnly(m.capture.text);
       return (m.capture.source === "github" || m.capture.source === "google_drive") && text.length > NEARBY_LENGTH ? `${wellFormed(text.slice(0, NEARBY_LENGTH))}…` : text;
@@ -373,7 +364,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       return (await withNames(hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n"))).replace(/^(?=.)/, note ? `(${note})\n` : "") || (note ? `Nothing found. ${note}.` : "Nothing found");
     }
     case "read":
-      return withNames(await readRef(a, ctx));
+      return withNames(await readRef(str(a, "ref", true)!, ctx));
     case "create_task": {
       const ref = await nextRef(ctx, "task");
       const values = {
