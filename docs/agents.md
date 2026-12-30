@@ -26,6 +26,8 @@ On Test runs, **Search** picks how a run looks things up. **Both together** (`li
 
 To follow a lead, the agent reads a ref (`lib/agent/trail.ts`): a message with what's around it in the same channel, email thread, GitHub repo or Drive file. A link to a file in the club's Drive is shown with the file's name, and reading the link opens it. Every search and read counts toward its limit of 4 per wake-up, or 10 in a daily review.
 
+**Play it back day by day** on a run's page (`lib/wakeups.ts`) shows each wake-up as a conversation, and whether each lookup was cited afterwards.
+
 The run's page lists everything each search found: what went to the model, what was left out, and why. The other choices use one kind alone, or replay the dates twice to compare them. The app's chat and officers' own agents still use word search.
 
 `lib/agent/meaning.ts` sends each doc section, message and item once to OpenAI's `text-embedding-3-small` through OpenRouter, with passwords and keys taken out, and keeps the numbers in the `embeddings` table (pgvector). Long runs pause before Vercel's five-minute limit and go on while their page is open.

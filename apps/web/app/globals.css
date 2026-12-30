@@ -446,3 +446,18 @@ a.chat-title:hover { text-decoration: underline; }
 .fate td:first-child { padding-left: 10px; }
 .fate .lost { color: var(--muted); }
 .compared .opt { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+/* A day of a run, played back */
+.days { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
+.days a { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; }
+.days a[aria-current] { background: var(--raised); font-weight: 600; }
+.wakeup { border-top: 1px solid var(--line); padding: 14px 0; }
+.wakeup summary { cursor: pointer; padding: 4px 0; overflow-wrap: anywhere; }
+.got { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 4px 0; max-height: 420px; overflow-y: auto; }
+.got.new { border-left: 3px solid var(--accent); }
+.got .fresh { box-shadow: -6px 0 0 -3px var(--accent); }
+.turn { margin: 12px 0 0 14px; }
+.turn h3 { font-size: 14px; margin: 0 0 2px; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.verdict { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.verdict.used, .verdict.led { color: var(--accent); border-color: var(--accent); }
+.verdict.refused { color: var(--danger); }

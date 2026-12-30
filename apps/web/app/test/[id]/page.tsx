@@ -119,6 +119,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         </section>
         <section className="log">
           <h2>Step log</h2>
+          {batches.length > 0 && <p><Link href={`/test/${id}/day`}>Play it back day by day</Link></p>}
           {batches.length === 0 && <p className="muted small">Importing messages…</p>}
           {batches.map((b) => (
             <details key={b} open={run.status === "running" && b === batches[batches.length - 1]}>
