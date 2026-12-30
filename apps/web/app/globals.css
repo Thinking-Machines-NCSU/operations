@@ -227,7 +227,7 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .club-links { margin-top: 24px; }
 .club-links nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: var(--muted); text-decoration: none; }
-.club-links a:hover { color: var(--text); }
+.club-links a:hover { background: var(--surface); color: var(--text); }
 .club-links svg { overflow: visible; }
 @container home (max-width: 860px) {
   .week-day { padding-inline: 4px; }
