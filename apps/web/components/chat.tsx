@@ -7,6 +7,7 @@ import { putBack } from "@/app/chat-actions";
 import { deleteItem, restoreItem } from "@/app/memory/actions";
 import { MAX_MESSAGE, MAX_TURNS, type ChatChange, type ChatEvent, type ChatSource, type ChatTurn } from "@/lib/agent/chat-types";
 import { BASE_PATH } from "@/lib/paths";
+import { RoleIcon } from "./role-icon";
 import { ROLE_LABELS } from "./roles";
 
 type Change = ChatChange & { undone?: boolean };
@@ -247,7 +248,7 @@ function ChangeCard({ change: c, flip }: { change: Change; flip: () => Promise<v
   const onClick = () => { setState("saving"); flip().then(() => setState(""), () => setState("failed")); };
   return (
     <div className={`chat-change${gone ? " gone" : ""}`}>
-      <span className={`role${c.role ? ` role-${c.role}` : ""}`}>{c.role ? ROLE_LABELS[c.role] : KIND[c.kind]}</span>
+      <span className={`role${c.role ? ` role-${c.role}` : ""}`}>{c.role && <RoleIcon role={c.role} size={16} />}{c.role ? ROLE_LABELS[c.role] : KIND[c.kind]}</span>
       <div>
         {gone ? <span className="chat-title">{c.title}</span> : <Link className="chat-title" href={c.kind === "memory" ? "/memory" : `/?item=${c.id}`}>{c.title}</Link>}
         <small>{about}</small>

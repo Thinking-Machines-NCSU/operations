@@ -3,7 +3,9 @@ import { Bar, Skeleton, times } from "@/components/skeleton";
 
 /** The days shown with an event. */
 const EVENTS = new Set([1, 3]);
-const TASKS = [210, 260, 180, 290, 230, 200];
+const TaskBones = ({ widths }: { widths: number[] }) => (
+  <ul>{widths.map((width) => <li key={width}><div className="task"><span className="bone day-bone" /><Bar width={width} /></div></li>)}</ul>
+);
 
 export default function Loading() {
   return (
@@ -24,13 +26,14 @@ export default function Loading() {
         <section>
           <h2>Tasks</h2>
           <div className="tasks">
-            {TASKS.map((width, i) => (
-              <div key={i} className="task">
-                <span className="bone role-bone" />
-                <span className="task-title"><Bar width={width} /></span>
-                <span className="task-due"><Bar width={44} /></span>
-              </div>
-            ))}
+            <h3><Bar width={70} /></h3>
+            <div className="task-panel"><TaskBones widths={[210, 260, 180]} /></div>
+            <h3><Bar width={96} /></h3>
+            <div className="task-roles">
+              {[[150, 190], [170, 140]].map((panels, i) => (
+                <div key={i}>{panels.map((width) => <div key={width} className="task-panel"><div className="task-role"><Bar width={92} /></div><TaskBones widths={[width]} /></div>)}</div>
+              ))}
+            </div>
           </div>
         </section>
         <section className="timeline">

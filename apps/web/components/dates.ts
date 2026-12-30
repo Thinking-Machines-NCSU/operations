@@ -46,6 +46,15 @@ export function dueLabel(day: string, today: string) {
   return n < 0 ? `Late, ${date}` : date;
 }
 
+/** A due date as a big day number with a word above it, and one below when it's late or far off. */
+export function dayParts(day: string, today: string) {
+  const n = daysBetween(today, day);
+  const number = Number(day.slice(8)), month = format(day, { month: "short" });
+  const year = Math.abs(n) < 180 ? "" : day.slice(0, 4);
+  if (n < 0) return { above: "Late", number, below: `${month} ${year}`.trim() };
+  return { above: n === 0 ? "Today" : n < 7 ? format(day, { weekday: "short" }) : month, number, below: year };
+}
+
 /** "2:10 PM" → "2:10 pm", like the other times in the app. */
 const lower = (s: string) => s.replace(/\s?([AP])M/, (_, h: string) => ` ${h.toLowerCase()}m`);
 

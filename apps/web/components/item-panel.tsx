@@ -3,6 +3,7 @@ import Link from "next/link";
 import { dueLabel, longDay, timeRange } from "./dates";
 import { useItemDetails, type SourceMessage, type SourceView } from "./item-details";
 import { useItems } from "./items";
+import { RoleIcon } from "./role-icon";
 import { ROLE_LABELS } from "./roles";
 import { Sharing } from "./sharing";
 import { Sidebar } from "./sidebar";
@@ -82,7 +83,7 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
         <div>
           <h2>{item.title}</h2>
           <div className="facts">
-            {item.role && <span className={`role role-${item.role}`}>{ROLE_LABELS[item.role]}</span>}
+            {item.role && <span className={`role role-${item.role}`}><RoleIcon role={item.role} size={16} />{ROLE_LABELS[item.role]}</span>}
             {facts.map((f) => <span key={String(f)} className="muted">{f}</span>)}
           </div>
         </div>
