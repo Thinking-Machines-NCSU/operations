@@ -436,3 +436,4 @@ a.chat-title:hover { text-decoration: underline; }
 .spent .muted th { padding-left: 14px; }
 .spent td { text-align: right; font-variant-numeric: tabular-nums; }
 .searched { margin: 0 0 12px; }
+.fold-all { font-size: 13px; padding: 4px 10px; margin: 0 0 6px; }

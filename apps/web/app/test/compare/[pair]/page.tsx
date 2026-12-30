@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ClubItemRow } from "@/components/club-item";
+import { FoldAll } from "@/components/fold-all";
 import { KeepGoing } from "@/components/keep-going";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
@@ -52,7 +53,9 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
     const had = searches.get(key);
     if (had) { if (!had.by.includes(run.search)) had.by.push(run.search); } else searches.set(key, { ...s, batch: step.batch, by: [run.search] });
   }
-  const all = [...searches.values()];
+  // In the order things happened, with the searches of one wake-up together.
+  const order = [...new Set([...words.steps.map((s) => s.batch), ...meaning.steps.map((s) => s.batch)])].sort((a, b) => a.slice(0, 10).localeCompare(b.slice(0, 10)) || Number(a.includes("daily review")) - Number(b.includes("daily review")));
+  const all = [...searches.values()].sort((a, b) => order.indexOf(a.batch) - order.indexOf(b.batch));
   const differs = (s: SearchLog) => s.words.some((w) => !s.meaning.some((m) => m.id === w.id)) || s.meaning.some((m) => !s.words.some((w) => w.id === m.id));
   const groups = [["Searches it made", all.filter((s) => s.kind === "search")], ["Looking for anything related to new messages", all.filter((s) => s.kind === "related")]] as const;
 
@@ -113,12 +116,12 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
         <section key={title} className="group">
           <h2>{title} <span className="muted small">{list.length}, {list.filter(differs).length} with different results{list.length > 0 && ` · regular found nothing ${list.filter((s) => !s.words.length).length} times, vector ${list.filter((s) => !s.meaning.length).length}`}</span></h2>
           {list.length === 0 && <p className="muted small">None yet.</p>}
-          {list.map((s, i) => (
-            <details key={i} className="compared" open={s.kind === "search" && differs(s)}>
+          {list.length > 0 && <FoldAll>{list.map((s, i) => (
+            <details key={i} className="compared">
               <summary>{s.kind === "search" ? `“${s.text}”` : s.text.replace(/\s+/g, " ").slice(0, 140)} <span className="muted small">{s.batch}{s.kind === "search" && s.by.length === 1 && ` · asked in the ${s.by[0] === "words" ? "regular" : "vector"} run`}{!differs(s) && " · same results"}</span></summary>
               <div className="cols">{MODES.map((m) => <div key={m}><h3>{NAMES[m]}</h3><Found lines={s[m]} other={s[m === "words" ? "meaning" : "words"]} /></div>)}</div>
             </details>
-          ))}
+          ))}</FoldAll>}
         </section>
       ))}
     </main>
