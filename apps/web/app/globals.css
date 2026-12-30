@@ -139,7 +139,9 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .role { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px; font-size: 14px; font-weight: var(--w-tag); line-height: 1.3; text-align: center; }
 
 /* Home */
-main.home { max-width: 1240px; padding: 20px 32px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; container: home / inline-size; }
+/* At least as tall as the window, so its links stay at the bottom when there's little to show. */
+body:has(> main.home) { display: flex; flex-direction: column; min-height: 100dvh; }
+main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); gap: 32px; container: home / inline-size; }
 .home h1, .home h2 { font-size: 20px; margin: 0 0 12px; }
 .week, .tasks, .sources, .timeline ol, .timeline ul { list-style: none; margin: 0; padding: 0; }
 .week-head { display: flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 8px; }
@@ -195,7 +197,7 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .task.mine:hover { background: color-mix(in srgb, var(--text) 5%, var(--mine)); }
 .week-event:hover { filter: brightness(1.12); }
 .task[aria-current], .week-event[aria-current] { box-shadow: inset 0 0 0 2px var(--accent); }
-.home-columns { display: grid; grid-template: auto 1fr / minmax(0, 1fr) 300px; gap: 0 32px; align-items: start; }
+.home-columns { align-self: start; display: grid; grid-template: auto 1fr / minmax(0, 1fr) 300px; gap: 0 32px; align-items: start; }
 .home-columns > * { grid-column: 1; }
 .home-columns > :nth-last-child(2) { grid-row: 1 / 3; }
 .home-columns > .balance { grid-area: 1 / 2; margin-bottom: 28px; }
