@@ -129,13 +129,13 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 
 /* Role colors. No role: neutral. */
 .role, .week-event, .cal-event { background: #494746; color: var(--text); }
-.role-president, .role-researcher, .role-treasurer, .role-content_creator, .role-marketing, .role-events { background: #343331; }
-.role-president { color: #e0d6ca; }
-.role-researcher { color: #c999be; }
-.role-treasurer { color: #e0c16d; }
-.role-content_creator { color: #e1969f; }
-.role-marketing { color: #d3b8a0; }
-.role-events { color: #a8ba7d; }
+.role-president, .role-researcher, .role-treasurer, .role-content_creator, .role-marketing, .role-events { background: color-mix(in oklab, currentColor 17%, var(--surface)); }
+.role-president { color: #f6ead1; }
+.role-researcher { color: #ee87d9; }
+.role-treasurer { color: #fbcb2f; }
+.role-content_creator { color: #fe809b; }
+.role-marketing { color: #f5b57c; }
+.role-events { color: #b5d84a; }
 .role { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px; font-size: 14px; font-weight: var(--w-tag); line-height: 1.3; text-align: center; }
 
 /* Home */
@@ -172,7 +172,9 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-body), system-ui, sans-serif; color: var(--muted); }
 .tasks .now { color: var(--text); }
 /* The only color in due soon, so it always means late. */
-.tasks .late { color: var(--accent); }
+.tasks .late { color: #ff3b3b; }
+/* Lighter, to be readable on the warm background. */
+.tasks .mine .late { color: var(--danger); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
 .task-panel { min-width: 0; border-radius: 18px; background: var(--surface); }
 .task-panel + h3 { margin-top: 24px; }
