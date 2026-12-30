@@ -7,7 +7,7 @@ import { ClubItemRow } from "@/components/club-item";
 import { KeepGoing } from "@/components/keep-going";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
-import { formatCost } from "@/lib/cost";
+import { costParts, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { itemSources } from "@/lib/items";
 import { stopBoth } from "../../actions";
@@ -75,12 +75,21 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
       <div className="cols">
         {[words, meaning].map((run) => {
           const mine = items.filter((i) => i.runId === run.id), others = items.filter((i) => i.runId !== run.id);
+          const cost = costParts(run.steps, run.usage?.cost);
           const total = Object.keys(run.messageCount ?? {}).length;
           const list = (only: boolean) => mine.filter((i) => !others.some((o) => same(i, o)) === only);
           return (
             <section key={run.id} className="group" data-search={run.search}>
               <h2>{NAMES[run.search]}</h2>
-              <p className="muted small"><span className={`status ${run.status}`}>{run.status}</span>{total > 0 && ` · ${run.batchesDone} of ${total} batches`} · {formatCost(run.usage?.cost)} · <Link href={`/test/${run.id}`}>Step log</Link></p>
+              <p className="muted small"><span className={`status ${run.status}`}>{run.status}</span>{total > 0 && ` · ${run.batchesDone} of ${total} batches`} · <Link href={`/test/${run.id}`}>Step log</Link></p>
+              <details className="spent" open>
+                <summary>{formatCost(run.usage?.cost)} <span className="muted small">for the whole run</span></summary>
+                <table><tbody>
+                  <tr><th>DeepSeek</th><td>{cost.model === undefined ? "not reported" : formatCost(cost.model)}</td></tr>
+                  {cost.parts.map(([name, c]) => <tr key={name} className="muted"><th>{name}, {c.calls} call{c.calls === 1 ? "" : "s"}</th><td>{formatCost(c.cost)}</td></tr>)}
+                  <tr><th>Turning text into vectors</th><td>{formatCost(cost.vectors)}</td></tr>
+                </tbody></table>
+              </details>
               {run.error && <p className="error">{run.error}</p>}
               {([["Only here", list(true)], ["In both", list(false)]] as const).map(([title, rows]) => (
                 <details key={title} open={title === "Only here"}>

@@ -13,3 +13,15 @@ export function batchCost(steps: TestStep[]) {
   const known = calls.every((s) => s.usage!.cost !== undefined);
   return { calls: calls.length, cost: known ? calls.reduce((sum, s) => sum + s.usage!.cost!, 0) : undefined };
 }
+
+/** What a whole run's cost went on. Everything but the last line is the model; a part is undefined if a call's cost isn't known. */
+export function costParts(steps: TestStep[], total: number | undefined) {
+  const kind = (s: TestStep) => (s.text?.startsWith("Club brief") ? "brief" : s.batch.includes("daily review") ? "review" : "messages");
+  const of = (k: string) => batchCost(steps.filter((s) => s.usage && kind(s) === k));
+  const model = batchCost(steps).cost;
+  return {
+    model,
+    parts: [["Handling messages", of("messages")], ["Daily reviews", of("review")], ["Daily briefs", of("brief")]] as const,
+    vectors: total === undefined || model === undefined ? undefined : Math.max(0, Number((total - model).toFixed(9))),
+  };
+}
