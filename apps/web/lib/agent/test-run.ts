@@ -19,6 +19,7 @@ import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { lookup, ownedBy, wellFormed } from "./lookup";
 import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
+import { nameLinks } from "./trail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, SEARCH_WITH_OPTIONS, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
 
 /** Everything a run can replay: the Discord channels, changes to the club's Drive folder, and the club's email. */
@@ -544,7 +545,7 @@ export async function executeTestRun(runId: string) {
         const batch = `${day}, daily review${limited ? " of outside email" : ""}`;
         const shown = limited ? outside : today.filter((r) => !outside.includes(r));
         const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen], since, docs, at, lookupsLeft: REVIEW_LOOKUPS, mail: { emails, limited }, finder, review: true };
-        const user = [
+        const plain = [
           await dateHeader(at, docs),
           `\nOfficers:\n${team}`,
           `\nCurrent items:\n${await snapshot(scope, day, refOf)}`,
@@ -552,6 +553,7 @@ export async function executeTestRun(runId: string) {
           limited ? "" : await calendarEdits(scope, day),
           `\n${limited ? OUTSIDE_REVIEW : DAILY_REVIEW}`,
         ].filter(Boolean).join("\n");
+        const user = limited ? plain : await nameLinks(plain, at);
         await appendStep(runId, { batch, text: `Input (daily review):\n${user}` });
         const system = brief ? `${rules}\n\nClub brief (${briefDay}):\n${brief}` : rules;
         if (!(await respond([{ role: "system", content: system }, { role: "user", content: user }], ctx, REVIEW_STEPS))) return false;
@@ -601,7 +603,8 @@ export async function executeTestRun(runId: string) {
         earlier.length ? `\nEarlier messages (already handled, for context only):\n${earlier.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n")}` : "",
         `\nNew messages:\n${await formatNew(scope, newRefs)}`,
       ].join("\n");
-      const user = `${prompt}\n${await pointers(newRefs, prompt, ctx)}`.trimEnd();
+      const plain = `${prompt}\n${await pointers(newRefs, prompt, ctx)}`.trimEnd();
+      const user = mail.limited ? plain : await nameLinks(plain, at);
 
       // Most stable first: the provider's cache covers everything up to the first difference.
       const messages: ChatMessage[] = [

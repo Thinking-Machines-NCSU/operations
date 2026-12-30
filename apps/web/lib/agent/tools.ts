@@ -6,9 +6,11 @@ import { getDb } from "../db";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
-import { DEFAULT_LIMIT, MAX_LIMIT } from "./together";
-import { excerpt, ownedBy, type Capture, type Hit } from "./lookup";
+import { DEFAULT_LIMIT, MAX_BROWSE, MAX_LIMIT } from "./together";
+import { linkedFile, nameLinks, sectionsOf, trailOf } from "./trail";
+import { excerpt, ownedBy, wellFormed, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
+import { ToolError } from "./tool-error";
 import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
@@ -90,24 +92,35 @@ export const TOOL_DEFS: ToolDef[] = [
   }, ["ref", "reason", "sources"]),
 ];
 
+/** What's shown on each side of something it reads. */
+const AROUND = 5, MAX_AROUND = 20;
+/** Longer changes nearby are cut; reading one shows it in full. */
+const NEARBY_LENGTH = 600;
+/** A linked file up to this long is shown whole. Otherwise, its sections and how each starts. */
+const WHOLE_FILE = 6000, MAX_SECTIONS = 40;
+
 export const LOOKUP_TOOL_DEFS: ToolDef[] = [
   fn("search", "Search everything the club has: Drive docs, past messages, GitHub activity, and all tasks, events and memories, including finished ones. Returns the best matches with short excerpts.", {
     query: { type: "string", description: "A few specific words, e.g. \"midtraining slides\". Names and topics work best." },
   }, ["query"]),
-  fn("read", "Read one thing in full by its ref: a doc section (d3), a message with the conversation around it (m41), or an item with its sources (t2).", {
-    ref: { type: "string" },
+  fn("read", `Follow a lead: read one thing in full by its ref. A message (m41) comes with what was said around it, an email with its thread, GitHub activity with what else happened in that repo, and a Drive change with the other changes to that file. Also a doc section (d3), an item with its sources (t2), or a link to a file in the club's Drive.`, {
+    ref: { type: "string", description: "A ref, or a docs.google.com link." },
+    before: { type: "integer", minimum: 0, maximum: MAX_AROUND, description: `How many earlier ones to show with a message, ${AROUND} if left out.` },
+    after: { type: "integer", minimum: 0, maximum: MAX_AROUND, description: `How many later ones, ${AROUND} if left out.` },
   }, ["ref"]),
 ];
 
 /** The search for runs that use both kinds together. */
 export const SEARCH_WITH_OPTIONS: ToolDef = fn("search", "Search everything the club has: Drive docs, past messages, email, GitHub activity, and all tasks, events and memories, including finished ones. Matches words and meaning, and returns the best matches with short excerpts. The query alone is enough, and it's the best start when you don't know where something is or when it came up. The other options are only for narrowing down: set one when you're sure of it, because everything outside it is left out. The current tasks and upcoming events are already in front of you, so don't search for those.", {
-  query: { type: "string", description: "What it's about, in a few specific words, e.g. \"meeting slides\". Put dates in from and to, not here." },
+  query: { type: "string", description: "What it's about, in a few specific words, e.g. \"meeting slides\". Put dates in from and to, not here. Leave it out to list everything from a person, place or time, newest first." },
   from: { type: "string", description: "Only things about or from this day on. YYYY-MM-DD. For one day, give the same from and to." },
   to: { type: "string", description: "Only things about or from this day or earlier. YYYY-MM-DD." },
   types: { type: "array", items: { type: "string", enum: [...SEARCH_TYPES] }, description: "Only these kinds. messages is Discord. Leave out to search everything, which is usually best: the same thing often comes up in a doc, a message and an email." },
   order: { type: "string", enum: ["best", "newest"], description: "best match first (default), or newest first when you want the latest of something, e.g. the last newsletter." },
-  limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT, description: `How many results, ${DEFAULT_LIMIT} if left out. Ask for more only on a broad topic.` },
-}, ["query"]);
+  person: { type: "string", description: "Only things by this person, e.g. \"Edgar\"." },
+  place: { type: "string", description: "Only this Discord channel, GitHub repo or Drive file, by name, e.g. \"#announcements\"." },
+  limit: { type: "integer", minimum: 1, maximum: MAX_BROWSE, description: `How many results, ${DEFAULT_LIMIT} if left out, up to ${MAX_LIMIT} with a query and ${MAX_BROWSE} without. Ask for more only on a broad topic.` },
+}, []);
 
 // ---------------------------------------------------------------------------------------------
 // Execution against club_items. Validates everything the model sends.
@@ -156,7 +169,6 @@ export class DocRefs {
   }
 }
 
-class ToolError extends Error {}
 type Args = Record<string, unknown>;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -196,8 +208,8 @@ function searchOptions(a: Args): SearchOptions {
     if (!type) throw new ToolError(`types can be ${SEARCH_TYPES.join(", ")}`);
     return type;
   });
-  const limit = Number(a.limit ?? DEFAULT_LIMIT);
-  return { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(types.length ? { types } : {}), ...(order ? { order: order as "best" | "newest" } : {}), limit: Number.isInteger(limit) ? limit : DEFAULT_LIMIT };
+  const limit = Number(a.limit ?? DEFAULT_LIMIT), person = str(a, "person"), place = str(a, "place");
+  return { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(types.length ? { types } : {}), ...(order ? { order: order as "best" | "newest" } : {}), ...(person ? { person } : {}), ...(place ? { place } : {}), limit: Number.isInteger(limit) ? limit : DEFAULT_LIMIT };
 }
 async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   const refs = a.sources;
@@ -286,18 +298,42 @@ export function describeHit(h: Hit, ctx: ToolContext, length: number) {
   return said(m, excerpt(m.capture.text, h.words, length));
 }
 
-async function readRef(ref: string, ctx: ToolContext) {
+/** How many to show on one side. */
+function around(a: Args, key: "before" | "after") {
+  const n = a[key] === undefined || a[key] === null ? AROUND : Number(a[key]);
+  if (!Number.isInteger(n) || n < 0) throw new ToolError(`${key} must be a whole number`);
+  return Math.min(MAX_AROUND, n);
+}
+
+async function readFile(id: string, ctx: ToolContext) {
+  const hits = await sectionsOf(id, ctx.at);
+  if (!hits.length) throw new ToolError("That link isn't a file with text in the club's Drive");
+  const whole = hits.reduce((n, h) => n + h.section.text.length, 0) <= WHOLE_FILE;
+  return [
+    `“${hits[0]!.file.name}”, ${hits.length} section${hits.length === 1 ? "" : "s"}${whole ? "" : ". It's long, so this is how each starts; read a section's ref for the rest"}`,
+    ...hits.slice(0, MAX_SECTIONS).map((h) => `${ctx.docs.add(h)} ${h.section.heading}${whole ? `\n${h.section.text}` : `: ${excerpt(h.section.text, [], 160)}`}`),
+    hits.length > MAX_SECTIONS && `${hits.length - MAX_SECTIONS} more sections; search finds them`,
+  ].filter(Boolean).join("\n");
+}
+
+async function readRef(a: Args, ctx: ToolContext) {
+  const ref = str(a, "ref", true)!, linked = linkedFile(ref);
+  if (linked) return readFile(linked, ctx);
   const doc = ctx.docs.get(ref);
   if (doc) return `“${doc.file.name}” ${doc.section.heading}\n${doc.section.text}`;
   const i = ctx.timeline.findIndex((m) => m.ref === ref);
   if (i >= 0) {
-    // Nearby messages in the same channel, so a short reply makes sense.
-    const thread = ctx.mail.emails.get(ctx.timeline[i]!.capture.id)?.threadId; // For an email, the ones in its thread.
-    const channel = ctx.timeline.filter((m) => m.capture.channelId === ctx.timeline[i]!.capture.channelId && ctx.mail.emails.get(m.capture.id)?.threadId === thread);
-    const at = channel.indexOf(ctx.timeline[i]!);
-    const shown = channel.slice(Math.max(0, at - 5), at + 6);
+    // What's around it in the same channel, thread, repo or file, so a short reply makes sense.
+    const trail = (m: MessageRef) => trailOf(m.capture, ctx.mail.emails.get(m.capture.id)?.threadId);
+    const same = ctx.timeline.filter((m) => trail(m) === trail(ctx.timeline[i]!));
+    const at = same.indexOf(ctx.timeline[i]!);
+    const shown = same.slice(Math.max(0, at - around(a, "before")), at + around(a, "after") + 1);
+    const nearby = (m: MessageRef) => {
+      const text = changesOnly(m.capture.text);
+      return (m.capture.source === "github" || m.capture.source === "google_drive") && text.length > NEARBY_LENGTH ? `${wellFormed(text.slice(0, NEARBY_LENGTH))}…` : text;
+    };
     markShown(ctx.mail, shown.map((m) => m.capture));
-    return shown.map((m) => (m.ref === ref ? said(m) : said(m, changesOnly(m.capture.text)))).join("\n");
+    return shown.map((m) => (m.ref === ref ? said(m) : said(m, nearby(m)))).join("\n");
   }
   if (/^d\d+$/.test(ref)) throw new ToolError(`${ref} has been edited since the brief was written; search for it instead`);
   const item = await findItem(ctx, ref);
@@ -327,15 +363,17 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     if (!current || current.deletedAt || current.done !== item.done) throw new ToolError(`${item.ref} was just changed by an officer, so it was left alone`);
     await saveChange(tx, AGENT, current, defined(set), detail);
   });
+  // Not while handling outside email: its links are left as they are.
+  const withNames = async (text: string) => (ctx.mail.limited ? text : nameLinks(text, ctx.at));
   switch (name) {
     case "search": {
-      const hits = await find("search", str(a, "query", true)!, ctx, ctx.finder.mode === "combined" ? searchOptions(a) : undefined);
+      const hits = await find("search", str(a, "query", ctx.finder.mode !== "combined") ?? "", ctx, ctx.finder.mode === "combined" ? searchOptions(a) : undefined);
       const note = ctx.finder.mode === "combined" ? ctx.finder.ranked.at(-1)?.note : undefined; // It also says how a date in the query was read.
       markShown(ctx.mail, ctx.timeline.filter((m) => hits.some((h) => h.kind === "message" && h.captureId === m.capture.id)).map((m) => m.capture));
-      return hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n").replace(/^(?=.)/, note ? `(${note})\n` : "") || (note ? `Nothing found. ${note}.` : "Nothing found");
+      return (await withNames(hits.map((h) => describeHit(h, ctx, 260)).filter(Boolean).join("\n"))).replace(/^(?=.)/, note ? `(${note})\n` : "") || (note ? `Nothing found. ${note}.` : "Nothing found");
     }
     case "read":
-      return readRef(str(a, "ref", true)!, ctx);
+      return withNames(await readRef(a, ctx));
     case "create_task": {
       const ref = await nextRef(ctx, "task");
       const values = {

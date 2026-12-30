@@ -7,7 +7,7 @@ const day = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 function options({ options: o }: RankedSearch) {
   return [
     o.from && o.to ? (o.from === o.to ? `on ${day(o.from)}` : `${day(o.from)} to ${day(o.to)}`) : o.from ? `from ${day(o.from)}` : o.to ? `up to ${day(o.to)}` : "",
-    o.types?.join(", "), o.order === "newest" && "newest first", o.limit && o.limit !== 6 && `up to ${o.limit}`,
+    o.types?.join(", "), o.person && `by ${o.person}`, o.place && `in ${o.place}`, o.order === "newest" && "newest first", o.limit && o.limit !== 6 && `up to ${o.limit}`,
   ].filter((s): s is string => Boolean(s));
 }
 
@@ -40,7 +40,7 @@ export function SearchResults({ steps }: { steps: TestStep[] }) {
   const used = made.filter((s) => options(s).length > 0).length;
   return (
     <section className="group">
-      <p className="searched">{n.searches} search{n.searches === 1 ? "" : "es"} in {n.wakes} wake-up{n.wakes === 1 ? "" : "s"}, <strong>{(n.searches / Math.max(1, n.wakes)).toFixed(1)} each</strong> <span className="muted small">· {used} used dates, types or order{n.refused > 0 && ` · ${n.refused} more refused, over the limit`}</span></p>
+      <p className="searched">{n.searches} search{n.searches === 1 ? "" : "es"} in {n.wakes} wake-up{n.wakes === 1 ? "" : "s"}, <strong>{(n.searches / Math.max(1, n.wakes)).toFixed(1)} each</strong> <span className="muted small">· {used} used options{n.refused > 0 && ` · ${n.refused} more refused, over the limit`}</span></p>
       {([["Searches it made", made], ["Looking for anything related to new messages", all.filter((s) => s.kind === "related")]] as const).map(([title, list]) => (
         <div key={title} className="group">
           <h2>{title} <span className="muted small">{list.length}</span></h2>
@@ -51,7 +51,7 @@ export function SearchResults({ steps }: { steps: TestStep[] }) {
                 return (
                   <details key={i} className="compared">
                     <summary>
-                      {s.kind === "search" ? `“${s.query}”` : s.query.replace(/\s+/g, " ").slice(0, 140)}{options(s).map((o) => <span key={o} className="opt">{o}</span>)}{" "}
+                      {s.kind === "search" ? s.query ? `“${s.query}”` : "Listed without words" : s.query.replace(/\s+/g, " ").slice(0, 140)}{options(s).map((o) => <span key={o} className="opt">{o}</span>)}{" "}
                       <span className="muted small">{sent.length} sent, {lost.length} left out · {s.batch}</span>
                     </summary>
                     {s.note && <p className="small muted">{s.note}.</p>}

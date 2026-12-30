@@ -261,7 +261,7 @@ export type FoundLine = { id: string; label: string; text: string; score: number
 export type SearchLog = { kind: "search" | "related"; text: string } & Record<SearchMode, FoundLine[]>;
 
 export const SEARCH_TYPES = ["docs", "messages", "email", "github", "tasks", "events", "memories"] as const;
-export type SearchOptions = { from?: string; to?: string; types?: (typeof SEARCH_TYPES)[number][]; order?: "best" | "newest"; limit?: number };
+export type SearchOptions = { from?: string; to?: string; types?: (typeof SEARCH_TYPES)[number][]; order?: "best" | "newest"; limit?: number; person?: string; place?: string };
 /** `words` and `meaning` are its place in each kind of search, if that kind found it. `why` says why it was sent or left out. */
 export type RankedLine = { id: string; label: string; text: string; when?: string; words?: number; meaning?: number; sent: boolean; why: string };
 export type RankedSearch = { kind: "search" | "related"; query: string; options: SearchOptions; note?: string; found: RankedLine[] };

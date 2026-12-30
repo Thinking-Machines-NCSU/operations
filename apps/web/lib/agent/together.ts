@@ -8,12 +8,13 @@ import { line, MIN_MEANING, RELATED, wordsOnly } from "./find";
 import { lookup, lookupLoosely, ownedBy, type Hit } from "./lookup";
 import { isOutside } from "./mail";
 import { closest, meaningOf } from "./meaning";
+import { ToolError } from "./tool-error";
 import type { ToolContext } from "./tools";
 
 // Both kinds of search together, with dates, types and order the agent can set. Logs everything either kind found and
 // what became of it, so the results page can show what the agent never saw.
 
-export const DEFAULT_LIMIT = 6, MAX_LIMIT = 15;
+export const DEFAULT_LIMIT = 6, MAX_LIMIT = 15, MAX_BROWSE = 30;
 /** Taken from each kind of search before choosing. */
 const POOL = 30;
 /** Results from other days, still shown when the date was only in the query. */
@@ -26,9 +27,10 @@ const EARLIEST = "1970-01-01", LATEST = "2999-12-31";
 const LOGGED = 40;
 
 type Type = NonNullable<SearchOptions["types"]>[number];
-type Info = { type: Type; when?: string; fits: (from: string, to: string) => boolean };
+/** `who` made it, or it's assigned to them. `where` is its channel, repo or file. */
+type Info = { type: Type; when?: string; who: string; where: string; fits: (from: string, to: string) => boolean };
 /** Each doc section's own dates. They don't change during a run, so they're worked out once. */
-export type DocDates = Map<string, { titled: string[]; mentioned: string[]; created: Date; modified: Date }>;
+export type DocDates = Map<string, { titled: string[]; mentioned: string[]; created: Date; modified: Date; file: string; owner: string }>;
 
 const dayOf = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const shift = (day: string, by: number) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
@@ -37,12 +39,12 @@ const keyOf = (h: Hit) => (h.kind === "doc" ? h.doc.section.id : h.kind === "ite
 const mentions = (text: string, near: Date) => findDays(text).days.map((d) => nearest(d, near));
 
 async function readDocDates(): Promise<DocDates> {
-  const rows = await getDb().select({ id: driveSections.id, heading: driveSections.heading, text: driveSections.text, file: { name: driveFiles.name, createdTime: driveFiles.createdTime, modifiedTime: driveFiles.modifiedTime } })
+  const rows = await getDb().select({ id: driveSections.id, heading: driveSections.heading, text: driveSections.text, file: { name: driveFiles.name, owner: driveFiles.owner, createdTime: driveFiles.createdTime, modifiedTime: driveFiles.modifiedTime } })
     .from(driveSections).innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId)).where(isNull(driveFiles.removedAt));
   return new Map(rows.map((r) => {
     const resolve = (text: string, title: boolean) => findDays(text, title).days.map((d) => resolveDate(d, r.file)).filter((d) => d !== null);
     const heading = resolve(r.heading, true);
-    return [r.id, { titled: heading.length ? heading : resolve(r.file.name, true), mentioned: resolve(r.text, false), created: r.file.createdTime, modified: r.file.modifiedTime }];
+    return [r.id, { titled: heading.length ? heading : resolve(r.file.name, true), mentioned: resolve(r.text, false), created: r.file.createdTime, modified: r.file.modifiedTime, file: r.file.name, owner: r.file.owner ?? "" }];
   }));
 }
 
@@ -57,7 +59,7 @@ async function describeAll(ctx: ToolContext) {
     // Docs hold today's edits, even in a replay of an earlier week.
     const worked = [d.created, ...(d.modified <= ctx.at ? [d.modified] : [])].map(dayOf);
     out.set(id, {
-      type: "docs", when: d.titled[0] ?? worked.at(-1),
+      type: "docs", when: d.titled[0] ?? worked.at(-1), who: d.owner, where: d.file,
       // Its own date decides. Without one: a date in the text, or being worked on that week.
       fits: (from, to) => (d.titled.length ? d.titled.some((x) => x >= from && x <= to) : d.mentioned.some((x) => x >= from && x <= to) || worked.some((x) => x >= shift(from, -7) && x <= shift(to, 1))),
     });
@@ -65,17 +67,44 @@ async function describeAll(ctx: ToolContext) {
   for (const i of items) {
     const made = /^\d{4}-\d{2}-\d{2}/.exec(i.createdInBatch ?? "")?.[0] ?? dayOf(i.createdAt);
     const days = [i.date ?? made, ...mentions(`${i.title} ${i.notes ?? ""}`, ctx.at)];
-    out.set(i.id, { type: i.kind === "task" ? "tasks" : i.kind === "event" ? "events" : "memories", when: i.date ?? made, fits: (from, to) => days.some((x) => x >= from && x <= to) });
+    out.set(i.id, { type: i.kind === "task" ? "tasks" : i.kind === "event" ? "events" : "memories", when: i.date ?? made, who: i.assignee ?? "", where: "", fits: (from, to) => days.some((x) => x >= from && x <= to) });
   }
   for (const { capture: c } of ctx.timeline) {
     const posted = dayOf(c.postedAt!);
     let days: string[] | undefined;
     out.set(c.id, {
-      type: c.source === "google_drive" ? "docs" : c.source === "gmail" ? "email" : c.source === "github" ? "github" : "messages", when: posted,
+      type: c.source === "google_drive" ? "docs" : c.source === "gmail" ? "email" : c.source === "github" ? "github" : "messages", when: posted, who: c.author ?? "", where: c.context ?? "",
       fits: (from, to) => (days ??= [posted, ...mentions(c.text, c.postedAt!)]).some((x) => x >= from && x <= to),
     });
   }
   return out;
+}
+
+const plainWords = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Every word asked for starts a word there, so "zach" finds "Zach Norton" but "ed" doesn't find "Mohammed". */
+const named = (there: string, asked?: string) => {
+  const words = plainWords(there);
+  return !asked || plainWords(asked).every((w) => words.some((x) => x.startsWith(w)));
+};
+
+/** Everything from a person, place or time, newest first, with no words to match. */
+async function browse(options: SearchOptions, ctx: ToolContext): Promise<Hit[]> {
+  if (!options.from && !options.to && !options.person && !options.place && !options.types?.length) throw new ToolError("Give a query, or say whose, where or when");
+  const limit = Math.min(MAX_BROWSE, Math.max(1, options.limit ?? DEFAULT_LIMIT)), info = await describeAll(ctx), base = { words: [], score: 0, rarest: 0 };
+  const items = await getDb().select().from(clubItems).where(and(ownedBy(ctx.runId), isNull(clubItems.deletedAt)));
+  // Newest message last in the timeline, so reversing keeps same-day ones in order.
+  const all: Hit[] = [...ctx.timeline.toReversed().map((m): Hit => ({ ...base, kind: "message", captureId: m.capture.id })), ...items.map((item): Hit => ({ ...base, kind: "item", item }))];
+  const fit = all.filter((h) => {
+    const i = info.get(keyOf(h));
+    // Items are already in front of the agent, so they're only listed when asked for.
+    return i && (options.types?.length ? options.types.includes(i.type) : h.kind === "message") && named(i.who, options.person) && named(i.where, options.place)
+      && (!options.from || (i.when ?? "") >= options.from) && (!options.to || (i.when ?? "9") <= options.to) && !isHidden(h, ctx);
+  }).sort((a, b) => (info.get(keyOf(b))!.when ?? "").localeCompare(info.get(keyOf(a))!.when ?? ""));
+  ctx.finder.ranked.push({
+    kind: "search", query: "", options: { ...options, limit }, note: fit.length ? fit.length > limit ? `The newest ${limit} of ${fit.length}` : undefined : "Nothing fits all of that. Try fewer options, or a query",
+    found: fit.slice(0, LOGGED).map((hit, i) => toLine({ hit, score: 0, strength: {} }, ctx, info.get(keyOf(hit))!.when, i < limit, i < limit ? "Listed" : `Past the ${limit} it gets`)),
+  });
+  return fit.slice(0, limit);
 }
 
 /** The numbers for a search, or null if the service is down. Words still work then, so the run goes on without it. */
@@ -114,6 +143,7 @@ const toLine = (r: Ranked, ctx: ToolContext, when: string | undefined, sent: boo
 };
 
 export async function findTogether(query: string, options: SearchOptions, ctx: ToolContext): Promise<Hit[]> {
+  if (!query) return browse(options, ctx);
   const limit = Math.min(MAX_LIMIT, Math.max(1, options.limit ?? DEFAULT_LIMIT));
   const { days, rest } = findDays(query, true);
   // The date is handled below, so don't also match the "10" in "10/6".
@@ -124,14 +154,15 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
 
   const [vector, info] = await Promise.all([meaningIfUp(text, ctx), describeAll(ctx)]);
   const rightType = (id: string) => !options.types?.length || options.types.includes(info.get(id)?.type as Type);
+  const rightSource = (id: string) => named(info.get(id)?.who ?? "", options.person) && named(info.get(id)?.where ?? "", options.place);
   const rightDate = (id: string) => !from || !to || Boolean(info.get(id)?.fits(from, to));
   const search = async (only?: string[]) => {
     const [words, meaning] = await Promise.all([lookupLoosely(text, ctx, POOL, only), vector ? closest(vector, ctx, POOL, MIN_MEANING, only) : []]);
     return merge(words, meaning.map((h) => ({ ...h, words: wordsOnly(text) })));
   };
-  const narrowed = Boolean(options.types?.length || from);
+  const narrowed = Boolean(options.types?.length || from || options.person || options.place);
   // Searched on their own too, so a good match isn't missed because 30 others came first.
-  const [everything, fitting] = await Promise.all([search(), narrowed ? search([...info.keys()].filter((id) => rightType(id) && rightDate(id))) : null]);
+  const [everything, fitting] = await Promise.all([search(), narrowed ? search([...info.keys()].filter((id) => rightType(id) && rightSource(id) && rightDate(id))) : null]);
 
   const top = (kind: "words" | "meaning") => Math.max(0, ...everything.map((r) => r.strength[kind] ?? 0));
   const best = { words: top("words"), meaning: top("meaning") };
@@ -150,11 +181,12 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   });
   const when = (r: Ranked) => info.get(keyOf(r.hit))?.when;
   const asked = from && to ? (from === to ? short(from) : `${options.from || !strict ? short(from) : "any day"} to ${options.to || !strict ? short(to) : "any day"}`) : "";
-  const typed = usable.filter((r) => rightType(keyOf(r.hit)) && isStrong(r));
+  const typed = usable.filter((r) => rightType(keyOf(r.hit)) && rightSource(keyOf(r.hit)) && isStrong(r));
   const fit = typed.filter((r) => rightDate(keyOf(r.hit)));
   for (const r of usable) {
     const id = keyOf(r.hit);
     if (!rightType(id)) reasons.set(id, `Not one of the types asked for (${options.types!.join(", ")})`);
+    else if (!rightSource(id)) reasons.set(id, `Not from ${[options.person, options.place].filter(Boolean).join(" in ")}`);
     else if (!rightDate(id)) reasons.set(id, `Not about ${asked}${when(r) ? `: this is from ${short(when(r)!)}` : ""}`);
     else if (!isStrong(r)) reasons.set(id, "Too weak a match next to the best one");
   }
@@ -172,7 +204,7 @@ export async function findTogether(query: string, options: SearchOptions, ctx: T
   let note: string | undefined;
   const sentWhy = new Map(chosen.map((r) => [keyOf(r.hit), r.words && r.meaning ? "Found both ways" : r.words ? "Found by words" : "Found by meaning"]));
   if (narrowed && !chosen.length) {
-    note = "Nothing matched with those dates or types. It may be somewhere else: search without them to look everywhere";
+    note = "Nothing matched with those options. It may be somewhere else: search without them to look everywhere";
   }
   if (from && !strict && chosen.length < limit) {
     // A date in the query is a strong hint, not a rule.
