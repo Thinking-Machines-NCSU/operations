@@ -224,10 +224,10 @@ h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; mar
 .tl-body details li { padding: 4px 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nearby { padding: 8px 0 8px 12px; border-left: 2px solid var(--edge); }
-.club-links { margin-top: 16px; padding-top: 28px; border-top: 1px solid var(--line); }
+.club-links { margin-top: 24px; }
 .club-links nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; background: var(--surface); font-size: 13px; line-height: 1.2; color: var(--muted); text-decoration: none; }
-.club-links a:hover { background: var(--raised); color: var(--text); }
+.club-links a { display: grid; place-items: center; align-content: center; gap: 9px; width: 88px; height: 88px; border-radius: 16px; font-size: 13px; line-height: 1.2; color: var(--muted); text-decoration: none; }
+.club-links a:hover { color: var(--text); }
 .club-links svg { overflow: visible; }
 @container home (max-width: 860px) {
   .week-day { padding-inline: 4px; }
