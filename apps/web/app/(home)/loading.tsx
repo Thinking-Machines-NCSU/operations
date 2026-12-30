@@ -1,4 +1,5 @@
 import { BalanceSpace } from "@/components/balance";
+import { ClubLinks } from "@/components/club-links";
 import { Bar, Skeleton, times } from "@/components/skeleton";
 
 /** The days shown with an event. */
@@ -41,6 +42,7 @@ export default function Loading() {
           <ol>{times(5, (i) => <li key={i}><span className="tl-dot" /><Bar width={i % 2 ? "70%" : "90%"} /><Bar width={72} height={11} /></li>)}</ol>
         </section>
       </div>
+      <ClubLinks />
     </Skeleton>
   );
 }

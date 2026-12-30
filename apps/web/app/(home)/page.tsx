@@ -2,6 +2,7 @@ import { clubItems } from "@operations/core";
 import { and, asc, between, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { Suspense } from "react";
 import { BalanceCard, BalanceSpace } from "@/components/balance";
+import { ClubLinks } from "@/components/club-links";
 import { addDays, clubToday, WEEK_AHEAD } from "@/components/dates";
 import { Tasks } from "@/components/home-lists";
 import { ItemPanel } from "@/components/item-panel";
@@ -45,6 +46,7 @@ export default async function Home() {
           <Tasks officer={{ name: officer.name, roles: officer.roles }} today={today} />
           <Timeline rows={timelineRows(activity, officer.id)} seenAt={officer.timelineSeenAt?.toISOString() ?? null} />
         </div>
+        <ClubLinks />
       </main>
       <ItemPanel today={today} />
     </ItemsProvider>
