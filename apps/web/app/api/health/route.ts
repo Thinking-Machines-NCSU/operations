@@ -24,7 +24,9 @@ export async function GET() {
     await getDb().execute(sql`select 1`);
     return Response.json({ ok: true, db: "ok", port, env, host });
   } catch (e) {
-    const code = (e as { code?: string }).code;
-    return Response.json({ ok: false, db: "unreachable", port, code, env }, { status: 503 });
+    // The driver's own error is inside the one from Drizzle. Only its code goes out: the message can hold the address.
+    const { code, message = "" } = ((e as { cause?: unknown }).cause ?? e) as { code?: string; message?: string };
+    const db = /max ?clients|too many (clients|connections)|connection slots/i.test(message) ? "too many connections" : "unreachable";
+    return Response.json({ ok: false, db, port, code, env }, { status: 503 });
   }
 }

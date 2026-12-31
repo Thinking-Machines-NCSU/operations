@@ -23,7 +23,9 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
   await requireAdmin();
   const { error } = await searchParams;
   const missing = missingRunSettings();
-  const runs = await getDb().select().from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
+  // Not the step logs: they run to megabytes each.
+  const { id, fromDate, toDate, status, pairId, search, live, model, channelIds, usage } = testRuns;
+  const runs = await getDb().select({ id, fromDate, toDate, status, pairId, search, live, model, channelIds, usage }).from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
   const today = new Date().toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
 
