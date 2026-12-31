@@ -52,10 +52,15 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
             {facts.map((f) => <span key={String(f)} className="muted">{f}</span>)}
           </div>
         </div>
-        {item.notes && <p className="item-notes">{item.notes}</p>}
+        {(item.notes || !isEvent) && (
+          <section>
+            <h3>Notes</h3>
+            {item.notes ? <p className="item-notes">{item.notes}</p> : <p className="muted">No notes yet.</p>}
+          </section>
+        )}
         {onCalendar && isEvent && <Sharing id={id} calendar={item.calendar} status={details?.sharing ?? null} onSaved={reload} />}
-        <section>
-          <h3>{sources && sources.length > 1 ? `Where this came from (${sources.length})` : "Where this came from"}</h3>
+        <section className="sidebar-last">
+          <h3>{sources && sources.length > 1 ? `Sources (${sources.length})` : "Sources"}</h3>
           {!sources ? waiting : sources.length ? <SourceList sources={sources} /> : <p className="muted">No source was saved for this.</p>}
         </section>
       </div>

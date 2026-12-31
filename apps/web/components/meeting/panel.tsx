@@ -117,7 +117,7 @@ function Behind({ id, view, onSaved }: { id: string; view: MeetingView; onSaved:
     <div className="mp-behind">
       <Sharing id={id} calendar={details.item.calendar} status={details.sharing} onSaved={async () => { await reload(); await onSaved(); }} />
       <section>
-        <h3>Where this came from</h3>
+        <h3>Sources</h3>
         {view.docUrl && <p><a href={view.docUrl} target="_blank" rel="noreferrer">The club doc it was brought in from</a></p>}
         {details.sources.length ? <SourceList sources={details.sources} /> : !view.docUrl && <p className="muted">No source was saved for this.</p>}
       </section>
