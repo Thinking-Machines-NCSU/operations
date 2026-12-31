@@ -19,7 +19,7 @@ const MIN_WEEKS = 4;
 
 export type Reflection = { kind: "week" | "semester"; day: string };
 
-const shift = (key: string, n: number) => {
+export const shift = (key: string, n: number) => {
   const d = new Date(`${key}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);

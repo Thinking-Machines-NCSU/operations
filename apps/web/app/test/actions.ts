@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { RUN_SEARCHES } from "@operations/core";
 import { missingRunSettings } from "@/lib/agent/llm";
+import { createNextWeek } from "@/lib/agent/next-week";
 import { RUN_SOURCES, continueTestRun, createTestRun, executeTestRun, startRuns, stopTestRun } from "@/lib/agent/test-run";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,6 +30,18 @@ export async function startTestRun(form: FormData) {
   // Runs after the redirect is sent; the run page refreshes itself while it's going.
   after(() => startRuns(runs));
   redirect(compare ? `/test/compare/${runs[0]!.pairId}` : `/test/${runs[0]!.id}`);
+}
+
+/** Goes on from a finished sandbox run with the week after it. */
+export async function startNextWeek(form: FormData) {
+  const officer = await requireAdmin();
+  const id = String(form.get("id") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(id)) redirect("/test");
+  if (missingRunSettings().length) redirect("/test?error=setup");
+  const next = await createNextWeek(id, officer.id);
+  if (!next) redirect("/test?error=running");
+  after(() => executeTestRun(next.id));
+  redirect(`/test/${next.id}`);
 }
 
 /** The open page calls this when a run has paused. */

@@ -41,6 +41,8 @@ a { color: var(--accent); }
 /* Test runs */
 main.wide { max-width: 1200px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.weeks { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 14px 0; }
+.weeks p { margin: 0; flex-basis: 100%; }
 .run-form { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; margin: 16px 0 24px; }
 .run-form fieldset { border: none; padding: 0; margin: 0; display: flex; gap: 12px; }
 .run-form legend { font-size: 13px; color: var(--muted); margin-bottom: 4px; }

@@ -10,11 +10,12 @@ import { ToolCall } from "@/components/tool-call";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
 import { ownedBy } from "@/lib/agent/lookup";
+import { nextWeek, weeksAround } from "@/lib/agent/next-week";
 import { RUN_SOURCES } from "@/lib/agent/test-run";
 import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { itemSources } from "@/lib/items";
-import { stopRun } from "../actions";
+import { startNextWeek, stopRun } from "../actions";
 
 function Step({ step }: { step: TestStep }) {
   const isInput = step.text?.startsWith("Input (");
@@ -53,7 +54,11 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
 
   const reflections = await db.select().from(clubReflections).where(ownedBy(run.live ? null : id, clubReflections)).orderBy(asc(clubReflections.day), asc(clubReflections.createdAt));
 
-  const live = items.filter((i) => !i.deletedAt);
+  const weeks = await weeksAround(id), next = nextWeek(run);
+
+  // After the first week, what this one added comes first.
+  const added = (i: ClubItem) => weeks.before.length > 0 && (i.createdInBatch ?? "") >= run.fromDate;
+  const live = items.filter((i) => !i.deletedAt).sort((a, b) => Number(added(b)) - Number(added(a)));
   const sections: [string, ClubItem[]][] = [
     ["Tasks", live.filter((i) => i.kind === "task")],
     ["Calendar", live.filter((i) => i.kind === "event")],
@@ -94,13 +99,32 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         </form>
       )}
 
+      {(weeks.before.length > 0 || weeks.after.length > 0 || next) && (
+        <div className="card weeks">
+          {weeks.before.length > 0 && <p className="small">Week {weeks.before.length + 1}. It goes on from <Link href={`/test/${weeks.before.at(-1)!.id}`}>{weeks.before.at(-1)!.fromDate} → {weeks.before.at(-1)!.toDate}</Link>. All {weeks.before.length + 1} weeks so far: {formatCost(weeks.cost)}.</p>}
+          {weeks.after.length > 0 && <p className="small">Went on to {weeks.after.map((r, i) => <span key={r.id}>{i > 0 && ", "}<Link href={`/test/${r.id}`}>{r.fromDate} → {r.toDate}{weeks.after.length > 1 && ` (try ${i + 1})`}</Link></span>)}.</p>}
+          {next && (
+            <form action={startNextWeek}>
+              <input type="hidden" name="id" value={run.id} />
+              <SubmitButton className={weeks.after.length ? undefined : "primary"} pendingText="Starting…">{weeks.after.length ? "Do the next week again" : `Go on: ${next.from} → ${next.to}`}</SubmitButton>
+            </form>
+          )}
+          {weeks.before.length > 0 && run.status !== "running" && (
+            <form action={startNextWeek}>
+              <input type="hidden" name="id" value={weeks.before.at(-1)!.id} />
+              <SubmitButton pendingText="Starting…">Do this week again</SubmitButton>
+            </form>
+          )}
+        </div>
+      )}
+
       <SearchResults steps={run.steps} />
 
       <div className="cols">
         <section>
           {sections.map(([title, list]) => (list.length > 0 || title !== "Deleted") && (
             <div key={title} className="group">
-              <h2>{title} <span className="muted small">{list.length}</span></h2>
+              <h2>{title} <span className="muted small">{list.length}{weeks.before.length > 0 && title !== "Deleted" && `, ${list.filter(added).length} new this week, shown first`}</span></h2>
               {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <ClubItemRow key={i.id} item={i} sources={srcs(i)} />)}</ul>}
             </div>
           ))}
