@@ -37,6 +37,8 @@ const like = (s: string) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
 const lines = (rows: (string | false | null | undefined)[]) => rows.filter(Boolean).join("\n");
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** A task's notes say who asked and what it's really for, so whoever picks it from a list can tell if it's been met. */
+const withNotes = (i: ClubItem) => (i.kind === "task" && i.notes ? `\n  Notes: ${oneLine(i.notes).slice(0, 300)}${i.notes.length > 300 ? "…" : ""}` : "");
 export function describeItem(i: ClubItem) {
   const time = i.startTime ? ` ${i.startTime}${i.endTime ? `–${i.endTime}` : ""}` : "";
   const facts = [
@@ -86,7 +88,7 @@ export async function overview() {
     topicLines(),
   ]);
   const drafts = await draftSummaries(items.map((i) => i.id));
-  const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map((i) => describeItem(i) + draftNote(drafts[i.id])).join("\n") || "(none)";
+  const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map((i) => describeItem(i) + draftNote(drafts[i.id]) + withNotes(i)).join("\n") || "(none)";
   return [
     `Today is ${withWeekday(day)} (Eastern time).`,
     `# Officers\n${team.map((o) => `${o.name}${o.roles.length ? ` (${o.roles.join(", ")})` : ""}`).join("\n")}`,
@@ -110,7 +112,7 @@ export async function search(query: string) {
   const messages = ids.length ? await getDb().select().from(captures).where(inArray(captures.id, ids)) : [];
   const outside = await outsideIds(messages);
   return [...planned, ...hits.map((h) => {
-    if (h.kind === "item") return describeItem(h.item);
+    if (h.kind === "item") return describeItem(h.item) + withNotes(h.item);
     if (h.kind === "doc") return `${h.doc.file.id}#${h.doc.section.position} “${h.doc.file.name}”${h.doc.section.heading ? ` > ${h.doc.section.heading}` : ""} (doc last changed ${when(h.doc.file.modifiedTime)})\n  ${excerpt(h.doc.section.text, h.words, 400)}`;
     const c = messages.find((m) => m.id === h.captureId);
     return c && !fromForm(c) ? describeMessage(c, outside, excerpt(removeSecrets(c.text), h.words, 400)) : "";
@@ -278,7 +280,7 @@ export async function listItems(o: { kind: ClubItem["kind"]; status: "open" | "d
   )).orderBy(...(o.kind === "memory" ? [desc(clubItems.createdAt)] : [sql`${clubItems.date} asc nulls last`, asc(clubItems.startTime)])).limit(201);
   if (!rows.length) return "None.";
   const drafts = await draftSummaries(rows.map((r) => r.id));
-  return lines([...rows.slice(0, 200).map((i) => describeItem(i) + draftNote(drafts[i.id])), rows.length > 200 && "There are more. Narrow it down."]);
+  return lines([...rows.slice(0, 200).map((i) => describeItem(i) + draftNote(drafts[i.id]) + withNotes(i)), rows.length > 200 && "There are more. Narrow it down."]);
 }
 
 export async function activity(limit: number) {
