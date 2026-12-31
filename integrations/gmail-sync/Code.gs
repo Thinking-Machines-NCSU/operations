@@ -2,7 +2,7 @@
  * Copies the club's email to the operations app, and sends or drafts the replies officers approve there.
  *
  * Google has no permission for "drafts but no sending", so this script could send any email. It only does so in
- * sendReply_, for a reply an officer clicked on in the app, and at most once.
+ * sendReply_, for a reply an officer approved (in the app, or through their own agent), and at most once.
  *
  * Setup steps are in README.md next to this file. Script Properties it needs:
  *   SECRET          same value as GMAIL_SYNC_SECRET in the app

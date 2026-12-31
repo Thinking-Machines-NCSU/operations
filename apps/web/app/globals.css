@@ -98,6 +98,8 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .menu summary::-webkit-details-marker { display: none; }
 .account summary { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); font-weight: var(--w-tag); }
 .menu-card { position: absolute; right: 0; top: 48px; min-width: 190px; padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.account summary { position: relative; overflow: hidden; }
+.account .picture { position: absolute; inset: 0; background: center / cover; }
 .account .menu-card > div { padding: 6px 10px; }
 .account .menu-card a, .account .menu-card button { display: block; box-sizing: border-box; width: 100%; padding: 10px; border: 0; border-radius: 10px; text-align: left; color: var(--text); text-decoration: none; }
 .account .menu-card a:hover { background: var(--raised); }

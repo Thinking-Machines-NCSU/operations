@@ -8,8 +8,8 @@ officers approve there. Every minute it posts new mail to `POST /ops/api/gmail` 
 It asks for two Gmail permissions: read mail (`gmail.readonly`), and manage drafts and send (`gmail.compose`).
 
 **It could send email.** Google has no permission that allows drafts but not sending. What stops it is our code, not
-Google: the only place that sends or drafts is `sendReply_`, for a reply an officer clicked on in the app. It can't
-delete, move, label or mark mail as read. The AI model never has access to Gmail.
+Google: the only place that sends or drafts is `sendReply_`, for a reply an officer approved: with a click in the app, or by
+telling their own connected agent to send it. The club's own agent can't approve one. The script can't delete, move, label or mark mail as read. The AI model never has access to Gmail.
 
 ## Set up
 

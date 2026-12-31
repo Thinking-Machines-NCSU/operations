@@ -20,7 +20,11 @@ export async function SiteHeader({ officer }: { officer: Officer }) {
           {/* Home has a card for it. */}
           <NotOnHome><Suspense><BalanceMenu /></Suspense></NotOnHome>
           {role && <ViewAsChip role={role} />}
-          <Menu className="account" label={`Account: ${officer.name}`} button={officer.name.trim().charAt(0).toUpperCase() || "?"}>
+          <Menu className="account" label={`Account: ${officer.name}`} button={<>
+            {officer.name.trim().charAt(0).toUpperCase() || "?"}
+            {/* Covers the letter. A background, so the letter just shows if the picture is gone: Discord drops the old one when someone changes theirs. */}
+            {officer.avatarUrl && <span className="picture" style={{ backgroundImage: `url(${JSON.stringify(officer.avatarUrl)})` }} />}
+          </>}>
             <div className="muted small">{officer.name}</div>
             {officer.isAdmin && <ViewAsPicker role={role} />}
             {officer.isAdmin && !role && <Link href="/test">Test runs</Link>}
