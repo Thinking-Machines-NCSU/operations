@@ -78,3 +78,7 @@ export function activityTime(at: Date) {
   const time = lower(at.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }));
   return `${n === 0 ? "Today" : n === 1 ? "Yesterday" : format(day, { month: "short", day: "numeric" })}, ${time}`;
 }
+
+/** "Due tomorrow", "Was due Dec 27" */
+export const dueWords = (date: string, today: string) =>
+  dueLabel(date, today).replace(/^Late, /, "Was due ").replace(/^(?!Was due)(Today|Tomorrow)?/, (w) => `Due ${w.toLowerCase()}`);

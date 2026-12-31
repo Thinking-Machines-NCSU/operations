@@ -73,7 +73,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <span>{run.pairId && <><Link href={`/test/compare/${run.pairId}`}>Compare searches</Link> · </>}<Link href="/test">All runs</Link></span>
       </header>
       <p className="muted small">
-        <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link>, replies on <Link href="/replies">Email replies</Link></>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
+        <span className={`status ${run.status}`}>{run.status}</span>{run.live && <> · <Link href="/memory">saved to the club&apos;s memory</Link>, with replies on their tasks</>} · {run.model} · {run.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
         {totalMessages !== null && ` · ${totalMessages} messages`}
         {run.usage && ` · ${run.usage.input.toLocaleString()} in (${run.usage.cachedInput.toLocaleString()} cached) / ${run.usage.output.toLocaleString()} out tokens`}
       </p>

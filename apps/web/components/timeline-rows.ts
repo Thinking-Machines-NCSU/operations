@@ -27,17 +27,21 @@ const GROUP_WITHIN_MS = 30 * 60_000;
 
 const quote = (s: string) => `“${s}”`;
 
-function replyText(action: ActivityEntry["action"], { subject, status }: NonNullable<ActivityEntry["reply"]>) {
-  const re = quote(subject);
-  if (action === "drafted_reply") return `drafted a reply to ${re}.`;
-  if (action === "discarded_reply") return `discarded the reply to ${re}.`;
-  if (action === "took_back_reply") return `took back the reply to ${re}.`;
+const isOpen = (status: NonNullable<ActivityEntry["reply"]>["status"]) => ["draft", "approved", "sending", "failed", "unknown"].includes(status);
+const POSTS = { discord: "Discord post", instagram: "Instagram caption" } as const;
+
+function replyText(action: ActivityEntry["action"], { subject, status, kind }: NonNullable<ActivityEntry["reply"]>) {
+  const it = kind === "email" ? `reply to ${quote(subject)}` : `${POSTS[kind]} for ${quote(subject)}`;
+  if (action === "drafted_reply") return `drafted ${kind === "instagram" ? "an" : "a"} ${it}.`;
+  if (action === "discarded_reply") return `discarded the ${it}.`;
+  if (action === "took_back_reply") return `took back the ${it}.`;
+  if (action === "posted_draft") return `posted the ${it}.`;
   // Approving isn't sending: the script can still fail, or not have run yet.
-  const [did, ing] = action === "put_in_gmail" ? ["put the reply to", "put in Gmail"] : ["sent the reply to", "sent"];
-  if (status === (action === "put_in_gmail" ? "drafted" : "sent")) return `${did} ${re}${action === "put_in_gmail" ? " in Gmail" : ""}.`;
-  if (status === "failed") return `tried to get the reply to ${re} ${ing}, but it failed.`;
-  if (status === "unknown") return `approved the reply to ${re}, but we can't tell if it was ${ing}.`;
-  return `approved the reply to ${re}. It hasn't been ${ing} yet.`;
+  const ing = action === "put_in_gmail" ? "put in Gmail" : "sent";
+  if (status === (action === "put_in_gmail" ? "drafted" : "sent")) return action === "put_in_gmail" ? `put the ${it} in Gmail.` : `sent the ${it}.`;
+  if (status === "failed") return `tried to get the ${it} ${ing}, but it failed.`;
+  if (status === "unknown") return `approved the ${it}, but we can't tell if it was ${ing}.`;
+  return `approved the ${it}. It hasn't been ${ing} yet.`;
 }
 
 function itemText({ action, detail, actor }: ActivityEntry, item: NonNullable<ActivityEntry["item"]>) {
@@ -54,10 +58,7 @@ function itemText({ action, detail, actor }: ActivityEntry, item: NonNullable<Ac
   }
 }
 
-function hrefOf({ item, reply }: ActivityEntry) {
-  if (item) return !item.gone && item.kind === "memory" ? "/memory" : null;
-  return reply && ["draft", "failed", "unknown"].includes(reply.status) ? "/replies" : null;
-}
+const hrefOf = ({ item }: ActivityEntry) => (item && !item.gone && item.kind === "memory" ? "/memory" : null);
 
 const VERBS: Partial<Record<ActivityEntry["action"], string>> = {
   created: "added", changed: "changed", done: "finished", reopened: "reopened", deleted: "deleted", restored: "brought back", published: "updated the calendars for", drafted_reply: "drafted",
@@ -67,10 +68,10 @@ const VERBS: Partial<Record<ActivityEntry["action"], string>> = {
 function summarize(entries: ActivityEntry[]) {
   const counts = new Map<string, number>();
   for (const e of entries) {
-    const kind = e.reply ? "reply" : e.item?.kind === "memory" ? "note" : (e.item?.kind ?? "item");
+    const kind = e.reply ? "draft" : e.item?.kind === "memory" ? "note" : (e.item?.kind ?? "item");
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  const parts = [...counts].map(([kind, n]) => `${n} ${n === 1 ? kind : kind === "reply" ? "replies" : `${kind}s`}`);
+  const parts = [...counts].map(([kind, n]) => `${n} ${n === 1 ? kind : `${kind}s`}`);
   return `${VERBS[entries[0]!.action] ?? "handled"} ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
 }
 
@@ -107,7 +108,7 @@ export function timelineRows(entries: ActivityEntry[], officerId: string): Timel
         id: e.id,
         text: e.item ? itemText(e, e.item) : e.reply ? replyText(e.action, e.reply) : "did something that's gone now.",
         detail: e.action === "published" ? null : e.detail,
-        itemId: e.item && !e.item.gone && e.item.kind !== "memory" ? e.item.id : null,
+        itemId: e.item ? (!e.item.gone && e.item.kind !== "memory" ? e.item.id : null) : e.reply && isOpen(e.reply.status) ? e.reply.itemId : null,
         href: hrefOf(e),
       })),
     };

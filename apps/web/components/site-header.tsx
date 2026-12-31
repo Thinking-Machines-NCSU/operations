@@ -1,8 +1,6 @@
-import { replyDrafts, type Officer } from "@operations/core";
-import { and, count, inArray, isNull } from "drizzle-orm";
+import type { Officer } from "@operations/core";
 import Link from "next/link";
 import { Suspense } from "react";
-import { getDb } from "@/lib/db";
 import { BASE_PATH } from "@/lib/paths";
 import { viewingAs } from "@/lib/view-as";
 import { BalanceMenu } from "./balance";
@@ -12,14 +10,12 @@ import { ViewAsChip, ViewAsPicker } from "./view-as";
 
 /** The bar at the top of every page once an officer is signed in. */
 export async function SiteHeader({ officer }: { officer: Officer }) {
-  const [waiting] = await getDb().select({ n: count() }).from(replyDrafts)
-    .where(and(isNull(replyDrafts.runId), inArray(replyDrafts.status, ["draft", "failed", "unknown"])));
   const role = await viewingAs(officer);
   return (
     <div className="site-header">
       <div className="site-header-row">
         <Link href="/" className="site-name">Operations</Link>
-        <NavLinks drafts={waiting?.n ?? 0} />
+        <NavLinks />
         <div className="header-end">
           {/* Home has a card for it. */}
           <NotOnHome><Suspense><BalanceMenu /></Suspense></NotOnHome>

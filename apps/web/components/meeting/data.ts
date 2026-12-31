@@ -6,22 +6,25 @@ import { BASE_PATH } from "@/lib/paths";
 export class MeetingFailed extends Error {
   constructor(readonly failure: MeetingFailure) { super(failure.error); }
 }
-const OFFLINE: MeetingFailure = { error: "Can't reach the app. Check your connection.", code: "failed" };
+export const OFFLINE: MeetingFailure = { error: "Can't reach the app. Check your connection.", code: "failed" };
 
 /** One request about a meeting. Fails with what to tell the officer. `last` lets it finish after the page is gone. */
-export async function ask<T = MeetingView>(ref: string, method = "GET", body?: object, last = false): Promise<T> {
-  const r = await fetch(`${BASE_PATH}/api/meetings${ref && `/${ref}`}`, {
+export const ask = <T = MeetingView>(ref: string, method = "GET", body?: object, last = false) => request<T>(`meetings${ref && `/${ref}`}`, method, body, last);
+
+export async function request<T>(path: string, method: string, body?: object, last = false): Promise<T> {
+  const r = await fetch(`${BASE_PATH}/api/${path}`, {
     method, cache: "no-store", ...(body && { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
     // Browsers only let small ones outlive the page.
     keepalive: last && JSON.stringify(body ?? "").length < 60_000,
   }).catch(() => { throw new MeetingFailed(OFFLINE); });
+  if (r.status === 204) return null as T;
   const said = await r.json().catch(() => null);
   if (!r.ok || !said) throw new MeetingFailed(said?.error ? said : OFFLINE);
   return said;
 }
 
 /** The last save of a page that was closed. Opening it again waits, so it doesn't show how it was before. */
-const leaving = new Map<string, Promise<unknown>>();
+export const leaving = new Map<string, Promise<unknown>>();
 const FRESH_MS = 10_000;
 const warm = new Map<string, { at: number; got: Promise<MeetingView> }>();
 function load(id: string, maxAge = 0) {
@@ -63,8 +66,8 @@ type Conflict = { body: string; version: string };
 
 const WAIT_MS = 900, RETRY_MS = 6000;
 
-/** Saves a page while it's being written: a moment after typing stops, one save at a time, and once more on the way out. */
-export function useAutosave(id: string, onConflict: (now: Conflict) => void) {
+/** Saves a page or draft while it's being written: a moment after typing stops, one save at a time, and once more on the way out. */
+export function useAutosave(id: string, onConflict: (now: Conflict) => void, put = (body: string, version: string, last: boolean) => ask<PageSaved>(id, "PUT", { body, version }, last)) {
   const [state, setState] = useState<SaveState>({ is: "saved" });
   const conflicted = useRef(onConflict);
   useEffect(() => { conflicted.current = onConflict; });
@@ -76,7 +79,7 @@ export function useAutosave(id: string, onConflict: (now: Conflict) => void) {
       if (busy) { await busy; return dirty() && !held ? send(last) : undefined; }
       if (!dirty() || held) return;
       const body = wanted;
-      busy = ask<PageSaved>(id, "PUT", { body, version }, last).then((r) => {
+      busy = put(body, version, last).then((r) => {
         version = r.version;
         saved = body;
         if (!dirty()) setState({ is: "saved" });

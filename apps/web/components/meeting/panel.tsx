@@ -7,16 +7,19 @@ import { activityTime, dateParts, dueLabel, timeRange } from "../dates";
 import { useItemDetails } from "../item-details";
 import { SourceList } from "../item-sources";
 import { ItemLink, useItems } from "../items";
+import { isOver } from "../draft/data";
+import { Draft } from "../draft/draft";
+import { Over } from "../over";
 import { ROLE_LABELS } from "../roles";
 import { Sharing } from "../sharing";
 import { Bar } from "../skeleton";
 import { useToast } from "../toast";
 import { ask, MeetingFailed, useAutosave, useMeeting, type SaveState } from "./data";
 import type { EditorHandle } from "./editor";
+import { TalkList } from "./talk-list";
 
 const Editor = lazy(() => import("./editor"));
 
-const strokes = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 const shortDate = (day: string) => { const { weekday, month, number } = dateParts(day); return `${weekday}, ${month} ${number}`; };
 const Lines = () => <div className="bones" aria-busy="true"><span className="sr-only" role="status">Loading</span><Bar width="35%" height={22} /><Bar width="100%" /><Bar width="92%" /><Bar width="60%" /></div>;
 
@@ -82,7 +85,7 @@ function Tasks({ view, today, act, reload }: { view: MeetingView; today: string;
   const run = async (body: object) => { setBusy(true); const ok = await act(body); setBusy(false); return ok; };
   return (
     <section className="mp-tasks">
-      <h2>Tasks</h2>
+      <h2>{view.kind === "officers" ? "Next steps" : "Tasks"}</h2>
       <ul>
         {view.tasks.map((t) => {
           const done = ticked[t.id] ?? t.done, late = !done && t.date !== null && t.date < today;
@@ -98,7 +101,7 @@ function Tasks({ view, today, act, reload }: { view: MeetingView; today: string;
       <form onSubmit={async (e) => { e.preventDefault(); if (adding.trim() && await run({ do: "add-task", title: adding.trim() })) setAdding(""); }}>
         <input type="text" aria-label="New task" placeholder="Add a task" value={adding} onChange={(e) => setAdding(e.target.value)} maxLength={300} />
         {adding.trim() && <button type="submit" disabled={busy}>Add</button>}
-        {!view.tasks.length && !adding.trim() && <button type="button" disabled={busy} onClick={() => void run({ do: "add-usual-tasks" })}>Add the usual tasks</button>}
+        {view.kind === "members" && !view.tasks.length && !adding.trim() && <button type="button" disabled={busy} onClick={() => void run({ do: "add-usual-tasks" })}>Add the usual tasks</button>}
       </form>
     </section>
   );
@@ -127,14 +130,31 @@ function Behind({ id, view, onSaved }: { id: string; view: MeetingView; onSaved:
 
 const saying = (state: SaveState) => (state.is === "saved" ? "Saved" : state.is === "saving" ? "Saving…" : "Not saved");
 
-/** A meeting's page: slides in over the rest of the app. What the app already knows shows at once. */
-export function MeetingPanel({ id, today }: { id: string; today: string }) {
-  const { items, close, remove } = useItems();
+/** What's written for this meeting and not sent yet, as it will look. */
+function Drafts({ view, today, reload }: { view: MeetingView; today: string; reload: () => Promise<unknown> }) {
+  const { drafts } = useItems();
+  const ready = view.tasks.filter((t) => { const mark = drafts[t.id]; return mark && !isOver(mark.status); });
+  if (!ready.length) return null;
+  return (
+    <section className="mp-drafts">
+      <h2>Drafts</h2>
+      {ready.map((t) => (
+        <section key={t.id}>
+          <h3><ItemLink item={t.id}>{t.title}</ItemLink>{t.date && !t.done && <span className="muted">{dueLabel(t.date, today)}</span>}</h3>
+          <Draft id={t.id} onFinished={reload} />
+        </section>
+      ))}
+    </section>
+  );
+}
+
+/** A meeting's page. Slides in over the rest of the app, or sits beside the list of meetings. What the app already knows shows at once. */
+export function MeetingPanel({ id, today, beside = false }: { id: string; today: string; beside?: boolean }) {
+  const { items, close, remove, mayLeave, moveTo } = useItems();
   const router = useRouter();
   const toast = useToast();
   const { view, setView, failure, reload } = useMeeting(id);
   const editor = useRef<EditorHandle>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const [conflict, setConflict] = useState<{ body: string; version: string } | null>(null);
   const { state, saver } = useAutosave(id, setConflict);
   /** What the editor starts with. */
@@ -151,30 +171,13 @@ export function MeetingPanel({ id, today }: { id: string; today: string }) {
   // Only the first one to arrive. After that the editor has the page, and it changes when someone else's did.
   if (view && first === null) { setFirst(view.body); saver.start(view); }
 
-  const leave = useCallback(() => {
-    if (saver.dirty() && state.is === "stuck" && !window.confirm(`Your last changes to this page aren't saved. ${state.why.error} Close it anyway?`)) return;
-    close();
-  }, [close, saver, state]);
-  const leaving = useRef(leave);
-  useEffect(() => { leaving.current = leave; });
-
-  // Everything behind it is out of reach while it's open, apart from messages with an undo.
   useEffect(() => {
-    const behind = [...document.querySelectorAll<HTMLElement>("main, .site-header, .chat")];
-    behind.forEach((el) => { el.inert = true; });
-    document.documentElement.classList.add("reading");
-    closeRef.current?.focus({ preventScroll: true });
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) leaving.current(); };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      behind.forEach((el) => { el.inert = false; });
-      document.documentElement.classList.remove("reading");
-      document.getElementById(`item-${id}`)?.focus({ preventScroll: true });
-      // Its name, agenda and tasks also show on the page behind.
-      if (touched.current) setTimeout(() => router.refresh(), 400);
-    };
-  }, [id, router]);
+    const ask = () => !(saver.dirty() && state.is === "stuck") || window.confirm(`Your last changes to this page aren't saved. ${state.why.error} Leave it anyway?`);
+    mayLeave.current = ask;
+    return () => { if (mayLeave.current === ask) mayLeave.current = null; };
+  }, [mayLeave, saver, state]);
+  // Its name, agenda and tasks also show on the page behind.
+  useEffect(() => () => { if (touched.current) setTimeout(() => router.refresh(), 400); }, [router]);
 
   /** Shows the page as it is now, unless there's something here that isn't saved. */
   const catchUp = useCallback(async () => {
@@ -195,6 +198,8 @@ export function MeetingPanel({ id, today }: { id: string; today: string }) {
     try {
       const now = await ask(id, method, body);
       setView(now);
+      // The list beside it shows its name and day.
+      if (beside) router.refresh();
       return now;
     } catch (e) {
       toast({ text: e instanceof MeetingFailed ? e.failure.error : "That didn't work. Try again." });
@@ -212,55 +217,58 @@ export function MeetingPanel({ id, today }: { id: string; today: string }) {
     toast({ text: "Put back. This is in the list of changes too." });
   };
 
-  return (
+  const status = <span className={state.is === "stuck" ? "error" : "muted"} role="status">{view && saying(state)}</span>;
+  const label = event ? `Meeting page: ${event.title}` : "Meeting page";
+  const page = (
     <>
-      <div className="mp-shade" onClick={leave} />
-      <aside className="mp" role="dialog" aria-modal="true" aria-label={event ? `Meeting page: ${event.title}` : "Meeting page"}>
-        <div className="mp-top">
-          <button ref={closeRef} type="button" onClick={leave} className="icon-button" aria-label="Close"><svg {...strokes}><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-          <span className={state.is === "stuck" ? "error" : "muted"} role="status">{view && saying(state)}</span>
+      {state.is === "stuck" && !conflict && <p className="mp-notice error" role="alert">{state.why.error}{state.why.code === "failed" && " Trying again in a moment."}</p>}
+      {conflict && (
+        <div className="mp-notice" role="alert">
+          <p>Someone else changed this page while you were writing. Which one should stay?</p>
+          <button type="button" className="primary" onClick={() => { const c = conflict; setConflict(null); void saver.over(c); }}>Keep mine</button>
+          <button type="button" onClick={() => { const c = conflict; setConflict(null); adopt(c); }}>Use theirs</button>
+          <p className="muted small">If you keep yours, theirs is still under “Earlier versions”.</p>
         </div>
-        {state.is === "stuck" && !conflict && <p className="mp-notice error" role="alert">{state.why.error}{state.why.code === "failed" && " Trying again in a moment."}</p>}
-        {conflict && (
-          <div className="mp-notice" role="alert">
-            <p>Someone else changed this page while you were writing. Which one should stay?</p>
-            <button type="button" className="primary" onClick={() => { const c = conflict; setConflict(null); void saver.over(c); }}>Keep mine</button>
-            <button type="button" onClick={() => { const c = conflict; setConflict(null); adopt(c); }}>Use theirs</button>
-            <p className="muted small">If you keep yours, theirs is still under “Earlier versions”.</p>
-          </div>
+      )}
+      <div className="mp-in">
+        {!event ? (failure ? null : <Bar width="55%" height={34} />) : view ? <Field label="Name" className="mp-title" value={event.title} placeholder="Name" onSave={async (title) => title !== "" && save({ title })} /> : <p className="mp-title">{event.title}</p>}
+        {failure && !view && <p className="muted">{failure.error} {failure.code !== "gone" && <button type="button" onClick={() => void reload()}>Try again</button>}</p>}
+        {!view && !failure && <Lines />}
+        {view && (
+          <>
+            <dl className="mp-facts">
+              {view.kind === "members" && <><dt>Topic</dt><dd><Field label="Topic" value={view.topic ?? ""} placeholder="Add a topic" onSave={(v) => save({ topic: v || null })} /></dd>
+              <dt>Lead</dt><dd><Field label="Lead" value={view.lead ?? ""} placeholder="Who runs it?" onSave={(v) => save({ lead: v || null })} /></dd></>}
+              <dt>When</dt><dd><When event={view.event} onSave={save} /></dd>
+              <dt>Where</dt><dd><Field label="Where" value={view.event.location ?? ""} placeholder="Add a room" onSave={(v) => save({ location: v || null })} /></dd>
+              {view.notReady.length > 0 && <><dt>Still needed</dt><dd className="mp-needed">{view.notReady.join(" · ")}</dd></>}
+            </dl>
+            {view.kind === "officers" && <TalkList topics={view.topics} act={act} />}
+            <Suspense fallback={<Lines />}>
+              <Editor ref={editor} body={first ?? view.body} onEscape={beside ? () => (document.activeElement as HTMLElement | null)?.blur() : close} onChange={(body) => { touched.current = true; saver.change(body); }} />
+            </Suspense>
+            <Drafts view={view} today={today} reload={async () => { touched.current = true; await reload(); }} />
+            <Tasks view={view} today={today} act={act} reload={async () => { touched.current = true; await reload(); }} />
+            <Fold title="Earlier versions">
+              {view.history.length ? (
+                <ul className="mp-history">
+                  {view.history.map((h) => (
+                    <li key={h.id}><span>{h.who}{h.via && ` with ${h.via}`} changed {h.part === "body" ? "the page" : "the topic or lead"}<span className="muted">{activityTime(new Date(h.at))}</span></span><button type="button" onClick={() => void goBack(h.id)}>Go back to before this</button></li>
+                  ))}
+                </ul>
+              ) : <p className="muted">Nothing has changed since it was started.</p>}
+            </Fold>
+            <Fold title="Calendar and source"><Behind id={id} view={view} onSaved={async () => { touched.current = true; await reload(); }} /></Fold>
+            <button type="button" className="mp-delete" onClick={() => remove(view.event)}>Delete this meeting</button>
+          </>
         )}
-        <div className="mp-in">
-          {!event ? (failure ? null : <Bar width="55%" height={34} />) : view ? <Field label="Name" className="mp-title" value={event.title} placeholder="Name" onSave={async (title) => title !== "" && save({ title })} /> : <p className="mp-title">{event.title}</p>}
-          {failure && !view && <p className="muted">{failure.error} {failure.code !== "gone" && <button type="button" onClick={() => void reload()}>Try again</button>}</p>}
-          {!view && !failure && <Lines />}
-          {view && (
-            <>
-              <dl className="mp-facts">
-                <dt>Topic</dt><dd><Field label="Topic" value={view.topic ?? ""} placeholder="Add a topic" onSave={(v) => save({ topic: v || null })} /></dd>
-                <dt>Lead</dt><dd><Field label="Lead" value={view.lead ?? ""} placeholder="Who runs it?" onSave={(v) => save({ lead: v || null })} /></dd>
-                <dt>When</dt><dd><When event={view.event} onSave={save} /></dd>
-                <dt>Where</dt><dd><Field label="Where" value={view.event.location ?? ""} placeholder="Add a room" onSave={(v) => save({ location: v || null })} /></dd>
-                {view.notReady.length > 0 && <><dt>Still needed</dt><dd className="mp-needed">{view.notReady.join(" · ")}</dd></>}
-              </dl>
-              <Suspense fallback={<Lines />}>
-                <Editor ref={editor} body={first ?? view.body} onEscape={leave} onChange={(body) => { touched.current = true; saver.change(body); }} />
-              </Suspense>
-              <Tasks view={view} today={today} act={act} reload={async () => { touched.current = true; await reload(); }} />
-              <Fold title="Earlier versions">
-                {view.history.length ? (
-                  <ul className="mp-history">
-                    {view.history.map((h) => (
-                      <li key={h.id}><span>{h.who}{h.via && ` with ${h.via}`} changed {h.part === "body" ? "the page" : "the topic or lead"}<span className="muted">{activityTime(new Date(h.at))}</span></span><button type="button" onClick={() => void goBack(h.id)}>Go back to before this</button></li>
-                    ))}
-                  </ul>
-                ) : <p className="muted">Nothing has changed since it was started.</p>}
-              </Fold>
-              <Fold title="Calendar and source"><Behind id={id} view={view} onSaved={async () => { touched.current = true; await reload(); }} /></Fold>
-              <button type="button" className="mp-delete" onClick={() => remove(view.event)}>Delete this meeting</button>
-            </>
-          )}
-        </div>
-      </aside>
+      </div>
     </>
   );
+  return beside ? (
+    <article className="mp mp-beside" aria-label={label}>
+      <div className="mp-top"><button type="button" className="mp-back" onClick={() => moveTo("/meetings")}>← Meetings</button>{status}</div>
+      {page}
+    </article>
+  ) : <Over label={label} from={`item-${id}`} status={status} onClose={close}>{page}</Over>;
 }

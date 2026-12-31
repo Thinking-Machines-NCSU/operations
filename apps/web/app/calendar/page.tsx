@@ -8,6 +8,7 @@ import { ItemsProvider } from "@/components/items";
 import { requireOfficer } from "@/lib/auth";
 import { calendarState } from "@/lib/calendar/sync";
 import { getDb } from "@/lib/db";
+import { draftMarks } from "@/lib/drafts/marks";
 import { forBrowser, isQuiet } from "@/lib/item-details";
 import { withPages } from "@/lib/meetings/pages";
 
@@ -18,15 +19,16 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const today = clubToday();
   const place = readPlace((key) => params[key as "view" | "date" | "all"], today);
   const loaded = loadedAround(place.date);
-  const [items, google, pages] = await Promise.all([
+  const [items, google, pages, drafts] = await Promise.all([
     getDb().select().from(clubItems)
       .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), between(clubItems.date, loaded.from, loaded.to), or(eq(clubItems.kind, "event"), and(eq(clubItems.kind, "task"), eq(clubItems.done, false)))))
       .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt), asc(clubItems.id)),
     calendarState(),
     withPages(),
+    draftMarks(),
   ]);
   return (
-    <ItemsProvider items={items.map(forBrowser)} pages={pages}>
+    <ItemsProvider items={items.map(forBrowser)} pages={pages} drafts={drafts}>
       <CalendarView
         loaded={loaded}
         today={today}

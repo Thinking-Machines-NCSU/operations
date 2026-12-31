@@ -2,6 +2,7 @@
 import type { Officer } from "@operations/core";
 import type { ReactNode } from "react";
 import { addDays, dayParts, dueLabel } from "./dates";
+import { HasDraft, saysDraft } from "./draft/mark";
 import { ItemLink, useItems, type Item } from "./items";
 import { RoleIcon } from "./role-icon";
 import { ROLE_LABELS } from "./roles";
@@ -31,15 +32,16 @@ function Due({ date, today }: { date: string | null; today: string }) {
 }
 
 function TaskRows({ rows, today, about }: { rows: Row[]; today: string; /** What to say under a task's title. */ about: (row: Row) => ReactNode }) {
+  const { drafts } = useItems();
   return (
     <ul>
       {rows.map((row) => {
-        const under = about(row);
+        const under = about(row), draft = saysDraft(drafts[row.task.id]);
         return (
           <li key={row.task.id}>
             <ItemLink item={row.task.id} id={`item-${row.task.id}`} className={`task${row.mine ? " mine" : ""}`}>
               <Due date={row.task.date} today={today} />
-              <span><span className="task-title">{row.task.title}</span>{under && <span className="task-about">{under}</span>}</span>
+              <span><span className="task-title">{row.task.title}</span>{(under || draft) && <span className="task-about">{under}{under && draft && " · "}{draft && <HasDraft mark={drafts[row.task.id]!} />}</span>}</span>
               {/* The date says it to screen readers. */}
               {row.task.date && row.task.date < today && <span className="late" aria-hidden="true">Late</span>}
             </ItemLink>

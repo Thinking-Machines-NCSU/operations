@@ -68,7 +68,7 @@ export function NextMeeting({ id, plan, today, startWide }: { id: string; plan: 
       </div>
       {page ? <ItemLink item={id} className="meeting-doc"><DocIcon />Open the page</ItemLink>
         : plan?.url ? <a className="meeting-doc" href={plan.url} target="_blank" rel="noreferrer"><DocIcon />Meeting doc</a>
-        : <StartPage id={id} date={event.date!} className="meeting-doc" />}
+        : <StartPage id={id} date={event.date!} calendar={event.calendar} className="meeting-doc" />}
       <button type="button" className="meeting-size" onClick={resize} title={label} aria-label={label}>
         <svg {...strokes}><path d={wide ? "M20 10h-6V4M14 10l7-7" : "M14 4h6v6M20 4l-7 7"} /><path d={wide ? "M4 14h6v6M10 14l-7 7" : "M10 20H4v-6M4 20l7-7"} /></svg>
       </button>
