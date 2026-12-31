@@ -1,6 +1,6 @@
 """Runs the meeting bot on a VCL machine: reserves one, copies the bot there, runs it, and ends the reservation.
 
-Needs VCL_TOKEN, VCL_SSH_KEY and DISCORD_BOT_TOKEN. Prints no addresses or names, because this repo's job logs are public.
+Needs VCL_TOKEN, VCL_SSH_KEY and DISCORD_BOT_TOKEN, and MEETING_BOT_SECRET for a transcript. Prints no addresses or names, because this repo's job logs are public.
 `python run_on_vcl.py cleanup` ends a reservation that an interrupted run left behind.
 """
 
@@ -151,7 +151,7 @@ def install(machine):
     node = shutil.which("node")
     with tempfile.TemporaryDirectory() as t:
         packed = Path(t) / "bot.tgz"
-        subprocess.run(["tar", "-czf", packed, "--dereference", "-C", HERE, "record.mjs", "tracks.mjs", "package.json", "node_modules", "-C", Path(node).parent, "node"], check=True)
+        subprocess.run(["tar", "-czf", packed, "--dereference", "-C", HERE, "record.mjs", "turns.mjs", "app.mjs", "package.json", "node_modules", "-C", Path(node).parent, "node"], check=True)
         code, _, _ = machine.run("rm -rf ~/meeting-bot && mkdir -m 700 ~/meeting-bot && tar -xzf - -C ~/meeting-bot", packed.read_bytes(), timeout=300)
     if code:
         raise Problem("Couldn't copy the bot to the machine")
@@ -161,9 +161,9 @@ def install(machine):
 def run_bot(machine, check_only):
     """Starts it on its own, so a dropped connection doesn't end the recording, then follows its log."""
     settings = f"MAX_MINUTES={MEETING} CHECK_ONLY={int(check_only)}"
-    # The token goes in on stdin and is never written to the machine's disk or its list of commands.
-    start = f"cd ~/meeting-bot && IFS= read -r DISCORD_BOT_TOKEN && export DISCORD_BOT_TOKEN && {{ {settings} setsid nohup sh -c './node record.mjs; echo $? > code' > log 2>&1 < /dev/null & sleep 1; }}"
-    code, _, _ = machine.run(start, os.environ["DISCORD_BOT_TOKEN"].strip().encode() + b"\n")
+    # The secrets go in on stdin and are never written to the machine's disk or its list of commands.
+    start = f"cd ~/meeting-bot && IFS= read -r DISCORD_BOT_TOKEN && IFS= read -r MEETING_BOT_SECRET && export DISCORD_BOT_TOKEN MEETING_BOT_SECRET && {{ {settings} setsid nohup sh -c './node record.mjs; echo $? > code' > log 2>&1 < /dev/null & sleep 1; }}"
+    code, _, _ = machine.run(start, "".join(os.environ.get(k, "").strip() + "\n" for k in ("DISCORD_BOT_TOKEN", "MEETING_BOT_SECRET")).encode())
     if code:
         raise Problem("Couldn't start the bot")
     seen, until, failures = 0, time.monotonic() + (MEETING + 20) * 60, 0

@@ -24,4 +24,5 @@ Officer meetings (kind: officers)
 - These are the officers' own. They have no agenda table, topic or usual tasks.
 - What to talk about is a list, not part of the page: add_topic adds to it, and whatever isn't ticked moves on to the next officer meeting by itself.
 - The page has ## Takeaways: what was decided and learned, in short bullets.
-- Next steps are tasks with the meeting set, each with an owner and a due date.`;
+- Next steps are tasks with the meeting set, each with an owner and a due date.
+- If it was recorded, read_transcript has what everyone said. Take the takeaways and next steps from there, and only what was really agreed: an idea someone floated isn't a decision. Ask the officer when it isn't clear who said they'd do something.`;

@@ -9,6 +9,8 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
+  real,
   text,
   timestamp,
   unique,
@@ -386,6 +388,43 @@ export const meetingTopics = pgTable(
   (t) => [index("meeting_topics_meeting_idx").on(t.meetingId)],
 ).enableRLS();
 export type MeetingTopic = typeof meetingTopics.$inferSelect;
+
+/** One online meeting the bot sat in on. Only the words are kept, never the audio. */
+export const recordings = pgTable(
+  "recordings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Set when the first words come in. */
+    meetingId: uuid("meeting_id").references(() => meetings.id, { onDelete: "cascade" }),
+    /** The Discord voice channel's name. */
+    channel: text("channel").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [index("recordings_meeting_idx").on(t.meetingId)],
+).enableRLS();
+export type Recording = typeof recordings.$inferSelect;
+
+/** What one person said before pausing. */
+export const recordingLines = pgTable(
+  "recording_lines",
+  {
+    recordingId: uuid("recording_id").notNull().references(() => recordings.id, { onDelete: "cascade" }),
+    /** The bot's own count, so sending one twice saves it once. Not the order: that's `at`. */
+    n: integer("n").notNull(),
+    /** When they began, in ms since the recording did. */
+    at: integer("at").notNull(),
+    seconds: real("seconds").notNull(),
+    discordUserId: text("discord_user_id").notNull(),
+    /** Their name when it was recorded. */
+    speaker: text("speaker").notNull(),
+    /** Empty if there were no words in it. */
+    text: text("text").notNull(),
+    /** What writing it out cost, in dollars. */
+    cost: real("cost"),
+  },
+  (t) => [primaryKey({ columns: [t.recordingId, t.n] })],
+).enableRLS();
 
 /** Every change to a meeting's plan, with how that part was before, so any of them can be put back. */
 export const meetingEdits = pgTable(

@@ -1,5 +1,5 @@
 # Records an online meeting: reserves a VCL machine, runs integrations/meeting-bot there, and ends the reservation.
-# Needs VCL_TOKEN, VCL_SSH_KEY and DISCORD_BOT_TOKEN in the "vcl" environment.
+# Needs VCL_TOKEN, VCL_SSH_KEY and DISCORD_BOT_TOKEN in the "vcl" environment, and MEETING_BOT_SECRET for a transcript.
 # A push only checks that it could record. To record, run it by hand, or re-run a pushed one ("Re-run all jobs").
 name: Meeting bot
 
@@ -34,6 +34,7 @@ jobs:
         env:
           VCL_SSH_KEY: ${{ secrets.VCL_SSH_KEY }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          MEETING_BOT_SECRET: ${{ secrets.MEETING_BOT_SECRET }}
         run: python3 integrations/meeting-bot/run_on_vcl.py
       - name: End the reservation if the run was interrupted
         if: always() && env.VCL_TOKEN != ''

@@ -4,6 +4,7 @@ import { clubToday } from "@/components/dates";
 import { answer } from "@/lib/answer";
 import { Day, Details, meetingView } from "@/lib/meetings/api";
 import { addTask, addUsualTasks, putBack, saveBody, saveDetails } from "@/lib/meetings/store";
+import { deleteRecording } from "@/lib/meetings/recordings";
 import { addTopic, removeTopic, tickTopic } from "@/lib/meetings/topics";
 import type { PageSaved } from "@/lib/meetings/view";
 
@@ -35,6 +36,7 @@ const Doing = z.discriminatedUnion("do", [
   z.object({ do: z.literal("add-topic"), text: z.string() }),
   z.object({ do: z.literal("tick-topic"), topic: z.uuid(), done: z.boolean() }),
   z.object({ do: z.literal("remove-topic"), topic: z.uuid() }),
+  z.object({ do: z.literal("delete-recording"), recording: z.uuid() }),
   z.object({ do: z.literal("put-back"), edit: z.uuid() }),
 ]);
 export const POST = (request: Request, { params }: Params) => answer(request, async (officer) => {
@@ -44,6 +46,7 @@ export const POST = (request: Request, { params }: Params) => answer(request, as
   else if (what.do === "add-topic") await addTopic(by(officer), what.text, { ref });
   else if (what.do === "tick-topic") await tickTopic(ref, what.topic, what.done);
   else if (what.do === "remove-topic") await removeTopic(by(officer), ref, what.topic);
+  else if (what.do === "delete-recording") await deleteRecording(ref, what.recording);
   else await putBack(by(officer), ref, what.edit);
   refresh();
   return meetingView(ref);

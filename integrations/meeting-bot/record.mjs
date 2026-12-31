@@ -1,24 +1,21 @@
 // Records one online meeting on Discord, from when someone's in the voice channel until everyone has left.
 // It posts nothing: people see it in the call, and whoever starts it tells them it's recording.
-// Prints no names: these lines end up in a public log. For now the audio is deleted at the end, whatever happens.
+// Each turn goes to the club's app as it ends. Audio is never saved, and without MEETING_BOT_SECRET it only counts what it heard.
+// Prints no names: these lines end up in a public log.
 import { EndBehaviorType, entersState, joinVoiceChannel, VoiceConnectionStatus } from "@discordjs/voice";
 import { ChannelType, Client, Events, GatewayIntentBits, PermissionFlagsBits as Can } from "discord.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Track } from "./tracks.mjs";
+import { App } from "./app.mjs";
+import { Person } from "./turns.mjs";
 
 const CHANNEL = process.env.CHANNEL || "officers", MAX_MS = Number(process.env.MAX_MINUTES || 120) * 60_000;
 /** Only checks that it could record. Joins nothing. */
 const CHECK = process.env.CHECK_ONLY === "1";
-const WAIT_MS = 10 * 60_000, EMPTY_MS = 60_000;
+const WAIT_MS = 10 * 60_000, EMPTY_MS = 60_000, FINISH_MS = 5 * 60_000;
+const app = process.env.MEETING_BOT_SECRET?.trim() ? new App(process.env.MEETING_BOT_SECRET.trim()) : null;
 
 const say = (ok, text) => console.log(`${ok ? "PASS" : "FAIL"}  ${text}`);
 const note = (text) => console.log(`      ${text}`);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const dir = mkdtempSync(join(tmpdir(), "meeting-"));
-process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
-for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => process.exit(1));
 class Stop extends Error {}
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
@@ -37,25 +34,30 @@ async function main() {
   const missing = Object.entries({ "View Channel": Can.ViewChannel, Connect: Can.Connect }).filter(([, p]) => !may?.has(p)).map(([name]) => name);
   if (missing.length) throw new Stop(`In “${CHANNEL}”, the bot's role still needs: ${missing.join(", ")}`);
   say(true, `Allowed to join “${CHANNEL}”`);
+  if (app) await app.ask({ do: "check" }).then(() => say(true, "The club's app is ready for the transcript"), (e) => { throw new Stop(`The club's app isn't ready for the transcript: ${e.message}`); });
+  else note("MEETING_BOT_SECRET isn't set, so nothing will be written out");
   if (CHECK) return;
 
   const people = () => channel.guild.voiceStates.cache.filter((v) => v.channelId === channel.id && v.id !== client.user.id && !v.member?.user.bot).size;
   if (!people()) note("Waiting for someone to join the call");
   for (const until = Date.now() + WAIT_MS; !people(); await sleep(1000)) if (Date.now() > until) throw new Stop("Nobody joined the call within 10 minutes");
 
-  const tracks = new Map(), began = Date.now();
+  const heard = new Map(), began = Date.now();
+  if (app) await app.start(channel.name).catch((e) => { throw new Stop(`The club's app didn't start a transcript, so it didn't record: ${e.message}`); });
   try {
-    const why = await record(channel, people, tracks, began);
+    const why = await record(channel, people, heard, began);
     say(true, `Left after ${((Date.now() - began) / 60_000).toFixed(1)} minutes: ${why}`);
   } finally {
-    for (const t of tracks.values()) t.close();
+    for (const p of heard.values()) p.end();
+    await app?.finish(FINISH_MS);
   }
-  if (!tracks.size) throw new Stop("Heard nobody. Was anyone talking and not muted?");
+  if (!heard.size) throw new Stop("Heard nobody. Was anyone talking and not muted?");
   let n = 0;
-  for (const t of tracks.values()) say(t.seconds > 0.5 && t.loudest > 500 && t.bad <= t.samples / 320 / 10, `Person ${++n}: ${t.seconds.toFixed(1)}s of speech in ${t.parts.length} stretches, ${t.bad} bad packets`);
+  for (const p of heard.values()) say(p.seconds > 0.5 && p.loudest > 500 && p.bad <= p.packets / 10, `Person ${++n}: ${p.seconds.toFixed(1)}s of speech in ${p.turns} turns, ${p.bad} bad packets`);
+  if (app) say(!app.lost, `Wrote out ${app.saved} turns${app.lost ? `, and lost ${app.lost}` : ""}`);
 }
 
-async function record(channel, people, tracks, began) {
+async function record(channel, people, heard, began) {
   const connection = joinVoiceChannel({ channelId: channel.id, guildId: channel.guild.id, adapterCreator: channel.guild.voiceAdapterCreator, selfDeaf: false, selfMute: true });
   let lost = false;
   connection.on("error", (e) => note(`Voice: ${e.name}`));
@@ -67,13 +69,16 @@ async function record(channel, people, tracks, began) {
     await entersState(connection, VoiceConnectionStatus.Ready, 20_000).catch(() => { throw new Stop(`Couldn't connect to the call's audio (got as far as “${connection.state.status}”)`); });
     say(true, "In the call and recording");
     connection.receiver.speaking.on("start", (id) => {
-      if (tracks.has(id) || channel.guild.members.cache.get(id)?.user.bot) return;
-      const track = new Track(join(dir, `${tracks.size + 1}.pcm`));
-      tracks.set(id, track);
-      connection.receiver.subscribe(id, { end: { behavior: EndBehaviorType.Manual } }).on("data", (p) => { if (track.fd !== null) track.add(p, Date.now() - began); }).on("error", () => { track.bad++; });
+      const member = channel.guild.voiceStates.cache.get(id)?.member ?? channel.guild.members.cache.get(id);
+      if (heard.has(id) || member?.user.bot) return;
+      const person = new Person((turn) => app?.add({ ...turn, who: id, name: (member?.displayName ?? "Someone").slice(0, 100) }));
+      heard.set(id, person);
+      connection.receiver.subscribe(id, { end: { behavior: EndBehaviorType.Manual } }).on("data", (p) => person.add(p, Date.now() - began)).on("error", () => { person.bad++; });
     });
-    for (let empty = 0; ; await sleep(1000)) {
+    for (let empty = 0; ; await sleep(500)) {
+      for (const p of heard.values()) p.check(Date.now() - began);
       if (lost) return "it was disconnected";
+      if (app?.gone) return "the recording was deleted in the app";
       if (Date.now() - began > MAX_MS) return "time was up";
       if (people()) empty = 0; else if (!empty) empty = Date.now(); else if (Date.now() - empty > EMPTY_MS) return "everyone had left";
     }

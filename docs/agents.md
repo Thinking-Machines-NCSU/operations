@@ -32,6 +32,8 @@ A meeting is a calendar event plus a row in `meetings`: its topic, who leads it,
 
 Officers' own meetings (`kind: officers`) have a list of things to talk about instead of an agenda (`lib/meetings/topics.ts`). An open topic belongs to no meeting, so it moves on by itself until someone ticks it.
 
+Online meetings can be recorded by the bot in `integrations/meeting-bot`. It sends each person's words to `/api/recordings` as they finish saying them. `lib/meetings/recordings.ts` has them written out and files them under the planned meeting nearest in time, or a new one. Only the words are kept. Agents read them with `read_transcript`.
+
 ## Drafts
 
 An email reply, Discord post or Instagram caption is a row in `reply_drafts` on the task it's for. A task has at most one open draft.

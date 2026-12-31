@@ -11,6 +11,12 @@ export type Topic = {
   from: string | null;
 };
 
+export type RecordingSummary = { id: string; startedAt: string; endedAt: string | null; /** The bot is still in the call, and lines are still coming in. */ live: boolean };
+/** at: ms since the recording began. */
+export type TranscriptLine = { n: number; at: number; speaker: string; text: string };
+/** GET /api/meetings/<ref>/transcript. Lines are in the order people began to talk. */
+export type Transcript = { recordings: (RecordingSummary & { lines: TranscriptLine[] })[] };
+
 /** GET /api/meetings/<ref or event id>. Every change but a page save answers with this too. */
 export type MeetingView = MeetingDetails & {
   ref: string;
@@ -27,6 +33,8 @@ export type MeetingView = MeetingDetails & {
   docUrl: string | null;
   tasks: (Item & { ref: string })[];
   notReady: string[];
+  /** Almost always none or one. Several if the bot had to join again. */
+  recordings: RecordingSummary[];
   history: { id: string; at: string; who: string; via: string | null; part: "details" | "body" }[];
 };
 /** PUT { body, version } saves the page. */

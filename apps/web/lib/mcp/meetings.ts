@@ -6,6 +6,7 @@ import { MEETING_GUIDE } from "../meetings/guide";
 import { meetingText, notReady, sameHeading, sectionsOf, versionOf } from "../meetings/plan";
 import { addMeeting, changeBody, findMeeting, listMeetings, meetingTasks, nextMeeting, saveDetails, type MeetingRow, type NewMeeting } from "../meetings/store";
 import { describeDraft, draftSummaries } from "../drafts/store";
+import { recordingsOf, transcriptOf } from "../meetings/recordings";
 import { addTopic, openTopics, tickTopic, topicsFor } from "../meetings/topics";
 import { appUrl } from "../origin";
 import type { AgentSession } from "./auth";
@@ -17,9 +18,22 @@ import { actor, noSecrets, saveWords, type Basis } from "./write";
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
 async function page(row: MeetingRow) {
   const { event, meeting } = row, tasks = (await meetingTasks([meeting.id]))(meeting.id);
-  const [drafts, topics] = await Promise.all([draftSummaries(tasks.map((t) => t.id)), topicsFor(row)]);
+  const [drafts, topics, recorded] = await Promise.all([draftSummaries(tasks.map((t) => t.id)), topicsFor(row), recordingsOf(meeting.id)]);
   const talk = meeting.kind === "officers" ? `To talk about:\n${topics.map((t) => `- [${t.done ? "x" : " "}] ${t.text} (${t.by}${t.via ? ` + ${t.via}` : ""}${t.from ? `, carried over from ${withWeekday(t.from)}` : ""}; id ${t.id})`).join("\n") || "(nothing yet)"}` : undefined;
-  return `${meetingText(event, meeting, tasks.map((t) => ({ ...t, draft: drafts[t.id] && describeDraft(drafts[t.id]!) })), today(), talk)}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
+  return `${meetingText(event, meeting, tasks.map((t) => ({ ...t, draft: drafts[t.id] && describeDraft(drafts[t.id]!) })), today(), talk)}${recorded.length ? `\n\nIt was recorded: read_transcript has what everyone said.${recorded.some((r) => r.live) ? " It's still going on." : ""}` : ""}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
+}
+
+const MAX_TRANSCRIPT = 60_000;
+const at = (ms: number) => { const s = Math.floor(ms / 1000), mm = String(Math.floor(s / 60) % 60), ss = String(s % 60).padStart(2, "0"); return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`; };
+export async function readTranscript(ref: string, from: number) {
+  const row = await findMeeting(ref);
+  if (!row) throw new ToolError(`There's no meeting ${ref}.`);
+  const recorded = await recordingsOf(row.meeting.id), said = await transcriptOf(recorded.map((r) => r.id));
+  const lines = recorded.flatMap((r, i) => [...(recorded.length > 1 ? [`Recording ${i + 1}`] : []), ...said[r.id]!.map((l) => `[${at(l.at)}] ${l.speaker}: ${l.text}`)]);
+  if (!lines.length) throw new ToolError(`${ref} has no transcript.`);
+  let size = 0, to = from;
+  while (to < lines.length && (size += lines[to]!.length + 1) <= MAX_TRANSCRIPT) to++;
+  return [`What was said at ${ref} “${row.event.title}”, written out by a machine, so names and terms can be wrong.`, ...lines.slice(from, to), to < lines.length && `(There's more: read on with from ${to}.)`].filter(Boolean).join("\n");
 }
 
 /** What's on the list for the next officer meeting. */
