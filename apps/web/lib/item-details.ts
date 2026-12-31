@@ -10,7 +10,7 @@ import { changesOnly } from "./drive/text";
 import { captureWithContext, type SourceContext } from "./sources";
 
 const APP: Record<Capture["source"], string | null> = {
-  discord_channel: "Discord", google_drive: "Drive", gmail: "Gmail", calendar: "Google Calendar", github: "GitHub", manual: null,
+  discord_channel: "Discord", google_drive: "Drive", gmail: "Gmail", calendar: "Google Calendar", github: "GitHub", linear: "Linear", manual: null,
 };
 /** The calendar script checks every 5 minutes. */
 const QUIET_TOO_LONG_MS = 20 * 60_000;

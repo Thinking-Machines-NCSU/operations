@@ -10,6 +10,7 @@ import { DRIVE_CHANNEL } from "../drive/ingest";
 import { changesOnly } from "../drive/text";
 import { GITHUB_CHANNEL, isUnknownOnGitHub } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
+import { LINEAR_CHANNEL } from "../linear/import";
 import { removeSecrets } from "../private";
 import { captureWithContext } from "../sources";
 import { draftNote, draftText } from "./drafts";
@@ -21,7 +22,7 @@ import { draftName, draftSummaries } from "../drafts/store";
 
 /** Where notes that officers give their agents are kept, among the club's messages. */
 export const NOTES_CHANNEL = "notes";
-const CHANNELS = [...Object.keys(CLUB_CHANNELS), DRIVE_CHANNEL, GMAIL_CHANNEL, GITHUB_CHANNEL, NOTES_CHANNEL];
+const CHANNELS = [...Object.keys(CLUB_CHANNELS), DRIVE_CHANNEL, GMAIL_CHANNEL, GITHUB_CHANNEL, LINEAR_CHANNEL, NOTES_CHANNEL];
 const PAGE_CHARS = 30_000;
 const TZ = "America/New_York";
 

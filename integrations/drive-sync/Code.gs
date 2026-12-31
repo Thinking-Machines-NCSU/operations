@@ -66,6 +66,59 @@ function sync() {
   }
 }
 
+/**
+ * Run this by hand to see how much of the folder's past Google still has. It only reads, and sends nothing to the app.
+ * For each doc it compares the days people edited it with the days Google kept a version from.
+ */
+function checkHistory() {
+  const since = property_('HISTORY_FROM') || '2026-08-01', started = Date.now();
+  const day = (at) => Utilities.formatDate(new Date(at), 'America/New_York', 'yyyy-MM-dd');
+  const edited = {};
+  for (const e of readActivity_(since + 'T04:00:00Z', new Date().toISOString())) {
+    if ((e.action === 'edit' || e.action === 'create') && e.fileId) (edited[e.fileId] = edited[e.fileId] || new Set()).add(day(e.at));
+  }
+  const docs = listFolder_(folderId_()).filter((f) => /google-apps\.(document|presentation|spreadsheet)$/.test(f.mimeType) && !/\(responses\)/i.test(f.name));
+  const rows = [];
+  let refused = 0, sample;
+  for (const f of docs) {
+    if (Date.now() - started > TIME_BUDGET_MS) break;
+    let versions;
+    try {
+      versions = readVersions_(f.id);
+    } catch (e) {
+      if (e.retryable) throw e;
+      refused++;
+      continue;
+    }
+    const kept = new Set(versions.map((v) => day(v.modifiedTime))), days = [...(edited[f.id] || [])];
+    rows.push({ name: f.name, versions: versions.length, days: days.length, kept: days.filter((d) => kept.has(d)).length });
+    if (!sample && versions.length > 1 && /document$/.test(f.mimeType)) sample = { name: f.name, first: versions[0] };
+  }
+  const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
+  console.log('Checked ' + rows.length + ' of ' + docs.length + ' docs since ' + since + (refused ? ' (' + refused + ' refused)' : ''));
+  console.log(sum('versions') + ' versions kept. Of ' + sum('days') + ' doc-days with edits, ' + sum('kept') + ' have a version from that day.');
+  rows.filter((r) => r.days).sort((a, b) => (b.days - b.kept) - (a.days - a.kept) || b.days - a.days).slice(0, 15)
+    .forEach((r) => console.log(r.name + ': edited on ' + r.days + ' days, versions from ' + r.kept + ' of them'));
+  if (sample) {
+    const link = (sample.first.exportLinks || {})['text/markdown'] || (sample.first.exportLinks || {})['text/plain'];
+    console.log('Oldest version of "' + sample.name + '" (' + day(sample.first.modifiedTime) + '): '
+      + (link ? 'opened, ' + fetch_(link).getContentText('UTF-8').length + ' characters' : 'no link to its text'));
+  }
+}
+
+/** The versions Google kept of a file, oldest first. */
+function readVersions_(id) {
+  const versions = [];
+  let pageToken = '';
+  do {
+    const page = google_('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=1000&fields=' + encodeURIComponent('nextPageToken,revisions(id,modifiedTime,exportLinks)')
+      + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''));
+    versions.push(...(page.revisions || []));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return versions;
+}
+
 // --- Reading Drive -----------------------------------------------------------------------------
 
 /** Everything that happened in the folder and all its subfolders. */

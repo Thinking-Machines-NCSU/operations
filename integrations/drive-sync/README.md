@@ -21,6 +21,11 @@ Signed in to https://script.google.com as the club account:
 The log ends with `Done. Watching "..." every 5 minutes.` Files show up at `/ops/drive`. A folder with more than 25 docs
 takes a few checks to copy fully.
 
+## Check what Google kept of the past
+
+Run `checkHistory` once. It only reads Drive and writes a summary to the log: how many old versions there are, and how
+many of the days people edited a doc have one. It starts at August 1, or at the `HISTORY_FROM` script property.
+
 ## Good to know
 
 - Anyone who can open the script project can read `SECRET`. Keep the project in the club account and don't share it.
