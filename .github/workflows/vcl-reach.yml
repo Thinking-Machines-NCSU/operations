@@ -1,0 +1,28 @@
+# Can GitHub's machines reach a VCL machine? The meeting bot would be installed that way.
+# Reserves one VCL machine, tries its SSH port and ends the reservation. Needs VCL_TOKEN in the "vcl" environment.
+name: VCL reach test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [club-memory-zu3e2p]
+    paths: [.github/workflows/vcl-reach.yml, integrations/meeting-bot/vcl_reach.py]
+
+permissions:
+  contents: read
+
+concurrency: vcl-reach
+
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    environment: vcl
+    timeout-minutes: 50
+    env:
+      VCL_TOKEN: ${{ secrets.VCL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 integrations/meeting-bot/vcl_reach.py
+      - name: End the reservation if the test was interrupted
+        if: always() && env.VCL_TOKEN != ''
+        run: python3 integrations/meeting-bot/vcl_reach.py cleanup
