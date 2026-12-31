@@ -78,10 +78,12 @@ def ssh_address(data):
     if not host:
         raise Problem("VCL gave no address for the machine")
     port = data.get("connectport")
-    for method in data.get("connectMethods") or []:
-        ports = method.get("connectports") or []
-        if not port and ports:
-            port = ports[0].get("port") if isinstance(ports[0], dict) else ports[0]
+    if not port:
+        # VCL sends lists as either a list or a dict keyed by id.
+        items = lambda x: list(x.values()) if isinstance(x, dict) else x if isinstance(x, list) else []
+        ports = [p for m in items(data.get("connectMethods")) if isinstance(m, dict) for p in items(m.get("connectports"))]
+        first = ports[0] if ports else None
+        port = first.get("port") if isinstance(first, dict) else first
     return host, int(port or 22)
 
 
