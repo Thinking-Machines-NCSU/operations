@@ -1,4 +1,4 @@
-import { clubItems, replyDrafts, testRuns, type ClubItem, type TestStep } from "@operations/core";
+import { clubItems, clubReflections, replyDrafts, testRuns, type ClubItem, type TestStep } from "@operations/core";
 import { and, asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -51,11 +51,14 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
   const srcs = await itemSources(items);
   const replies = await db.select().from(replyDrafts).where(and(eq(replyDrafts.runId, id), eq(replyDrafts.status, "draft"))).orderBy(asc(replyDrafts.createdAt));
 
+  const reflections = await db.select().from(clubReflections).where(ownedBy(run.live ? null : id, clubReflections)).orderBy(asc(clubReflections.day), asc(clubReflections.createdAt));
+
   const live = items.filter((i) => !i.deletedAt);
   const sections: [string, ClubItem[]][] = [
     ["Tasks", live.filter((i) => i.kind === "task")],
     ["Calendar", live.filter((i) => i.kind === "event")],
-    ["Memory", live.filter((i) => i.kind === "memory")],
+    ["Standing rules", live.filter((i) => i.standing)],
+    ["Memory", live.filter((i) => i.kind === "memory" && !i.standing)],
     ["Deleted", items.filter((i) => i.deletedAt)],
   ];
   const batches = [...new Set(run.steps.map((s) => s.batch))];
@@ -101,6 +104,18 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
               {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <ClubItemRow key={i.id} item={i} sources={srcs(i)} />)}</ul>}
             </div>
           ))}
+          {reflections.length > 0 && (
+            <div className="group">
+              <h2>What it learned <span className="muted small">{reflections.length} reflection{reflections.length === 1 ? "" : "s"}</span></h2>
+              <ul className="items">{reflections.at(-1)!.lessons.map((l) => <li key={l} className="item">{l}</li>)}</ul>
+              {reflections.map((r) => (
+                <details key={r.id} className="card">
+                  <summary>{r.kind === "week" ? "Week ending" : "Semester ending"} {r.day}</summary>
+                  <div className="notes small">{r.text || "Nothing to say."}</div>
+                </details>
+              ))}
+            </div>
+          )}
           {replies.length > 0 && (
             <div className="group">
               <h2>Reply drafts <span className="muted small">{replies.length} · a test run&apos;s replies can&apos;t be sent</span></h2>

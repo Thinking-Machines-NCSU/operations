@@ -1,4 +1,4 @@
-import { clubBriefs, clubItems, type ClubItem } from "@operations/core";
+import { clubBriefs, clubItems, clubReflections, type ClubItem } from "@operations/core";
 import { asc, desc, isNull } from "drizzle-orm";
 import { ClubItemRow } from "@/components/club-item";
 import { SubmitButton } from "@/components/submit-button";
@@ -13,15 +13,17 @@ const DELETED_SHOWN = 20;
 export default async function MemoryPage() {
   await requireOfficer();
   const db = getDb();
-  const [items, [brief]] = await Promise.all([
+  const [items, [brief], [learned]] = await Promise.all([
     db.select().from(clubItems).where(isNull(clubItems.runId)).orderBy(asc(clubItems.date), asc(clubItems.createdAt)),
     db.select().from(clubBriefs).where(isNull(clubBriefs.runId)).orderBy(desc(clubBriefs.day)).limit(1),
+    db.select().from(clubReflections).where(isNull(clubReflections.runId)).orderBy(desc(clubReflections.day), desc(clubReflections.createdAt)).limit(1),
   ]);
   const sourcesOf = await itemSources(items);
   const current = items.filter((i) => !i.deletedAt);
   const deleted = items.filter((i) => i.deletedAt).sort((a, b) => b.deletedAt!.getTime() - a.deletedAt!.getTime()).slice(0, DELETED_SHOWN);
   const sections: [string, ClubItem[]][] = [
-    ["Memory", current.filter((i) => i.kind === "memory")],
+    ["Standing rules", current.filter((i) => i.standing)],
+    ["Memory", current.filter((i) => i.kind === "memory" && !i.standing)],
     ["Tasks", current.filter((i) => i.kind === "task").sort((a, b) => Number(a.done) - Number(b.done))],
     ["Calendar", current.filter((i) => i.kind === "event")],
   ];
@@ -34,6 +36,12 @@ export default async function MemoryPage() {
         <details className="card">
           <summary>Club brief <span className="muted small">· {brief.day}</span></summary>
           <div className="notes small">{brief.text}</div>
+        </details>
+      )}
+      {learned && learned.lessons.length > 0 && (
+        <details className="card">
+          <summary>What it has learned about its own work <span className="muted small">· {learned.day}</span></summary>
+          <ul className="small">{learned.lessons.map((l) => <li key={l}>{l}</li>)}</ul>
         </details>
       )}
       {sections.map(([title, list]) => (

@@ -16,12 +16,12 @@ const MAX_WORDS = 550;
 /** How much doc text the writer reads, newest docs first. */
 const DOC_CHARS = 40_000;
 
-const PROMPT = `You write the daily brief for the operations agent of Thinking Machines, the AI club at NC State. The agent sees your brief every time it handles new messages. It already gets the officer list, the meeting schedule, the open tasks and the last few messages, so don't repeat those. It can look up any doc or old message, so give it enough to understand what people mean and to know what exists, not every detail.
+const PROMPT = `You write the daily brief for the operations agent of Thinking Machines, the AI club at NC State. The agent sees your brief every time it handles new messages. It already gets the officer list, the meeting schedule, the open tasks, the standing rules and the last few messages, so don't repeat those. It can look up any doc or old message, so give it enough to understand what people mean and to know what exists, not every detail.
 
 Write these sections, skipping any with nothing real to say:
 WORKING ON: current projects and efforts, what each one is, where it stands
 WHO'S ON WHAT: people and what they're handling right now, beyond their officer role
-DECIDED: recent decisions and how things work now
+DECIDED: recent decisions, unless a standing rule already says it
 NAMES TO KNOW: people, projects, nicknames and terms that come up without explanation, in a few words each
 WATCH: loose ends, things that depend on each other, money or deadlines at risk
 

@@ -35,6 +35,7 @@ export function describeChange(before: ClubItem, after: ClubItem): { action: Act
   moved("role", "role ");
   if (before.notes !== after.notes && !after.deletedAt) said.push("notes updated");
   if (before.meetingId !== after.meetingId) said.push(after.meetingId ? "added to a meeting" : "taken out of its meeting");
+  if (before.standing !== after.standing) said.push(after.standing ? "now a standing rule" : "no longer a standing rule");
   const published = before.calendar !== after.calendar;
   const where = after.calendar ? `on the ${after.calendar}' calendar` : "taken off Google Calendar";
   const only = said.join(", ") || null;

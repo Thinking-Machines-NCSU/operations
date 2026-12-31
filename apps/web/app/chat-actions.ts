@@ -10,7 +10,7 @@ import { requireOfficer } from "@/lib/auth";
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), time = z.string().regex(/^\d{2}:\d{2}$/).nullable(), text = z.string().max(5000).nullable();
 const Ask = z.object({
   id: z.uuid(), at: z.iso.datetime(),
-  to: z.strictObject({ title: z.string().min(1).max(2000), notes: text, role: z.enum(CLUB_ROLES).nullable(), assignee: text, date: day, startTime: time, endTime: time, location: text, done: z.boolean() }).partial(),
+  to: z.strictObject({ title: z.string().min(1).max(2000), notes: text, role: z.enum(CLUB_ROLES).nullable(), assignee: text, date: day, startTime: time, endTime: time, location: text, done: z.boolean(), standing: z.boolean() }).partial(),
 });
 
 /**

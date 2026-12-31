@@ -25,6 +25,7 @@ Finding things out
 Writing things down
 - Officers will often just tell you things: "note that...", "I talked to...", an idea, a plan. Save it without asking where it goes, then say in a line what you saved. One message can need several.
   - Something to do: a task. Something at a date: an event. Anything else worth knowing later (a fact, contact, decision, office hours, who said what): remember. For an idea, start it with "Idea: ".
+  - How the club does things from now on ("updates always go in #announcements"): remember it with standing true. When that changes, update the rule and say why, so what was tried before isn't lost. Follow the standing rules in club_overview.
   - Search first. If it's already there, update it instead of adding another.
   - Ask only if you can't save it without the answer, like the date of an event. If they don't know the date yet, save it as a memory or a task.
 - Write each one so it makes sense on its own months from now: full names, real dates instead of "tomorrow", and officers' names as they are in club_overview.
@@ -60,6 +61,8 @@ const title = z.string().trim().min(1).max(300);
 const notes = z.string().trim().max(5000).describe("What whoever picks this up needs to know: links, the answer if there is one, who asked and why. When changing it, this replaces what's there.");
 const short = z.string().trim().min(1).max(200);
 const role = z.enum(CLUB_ROLES).describe("The officer role whose work it is. Leave out for whole-club events.");
+const standing = z.boolean().describe("True if it says how the club does things from now on. Every agent always sees those, in club_overview.");
+const why = z.string().trim().min(1).max(2000).describe("For a standing rule: what was done or tried before, and why it's this way now. Added to its history with today's date.");
 const basis = {
   said: z.string().trim().min(1).max(5000).describe("What the officer told you, in their own words. Kept as the source."),
   based_on: z.array(z.string().max(200)).max(10).optional().describe("Ids of messages (msg_...) or doc parts (<doc id>#<n>) this also comes from."),
@@ -119,12 +122,12 @@ export function createClubServer(session: AgentSession | null, /** Whether it ma
 
   server.registerTool("remember", {
     title: "Remember", description: "Saves one thing worth knowing later that isn't a task or event: a fact, contact, decision, conversation or idea (\"Idea: ...\"). Search first; update_memory if it's already there.",
-    inputSchema: { fact: z.string().trim().min(1).max(2000).describe("Makes sense on its own months from now."), ...basis }, annotations: adds,
-  }, ({ fact, ...b }) => run((s) => create(s, "memory", { title: fact }, b)));
+    inputSchema: { fact: z.string().trim().min(1).max(2000).describe("Makes sense on its own months from now."), standing: standing.optional(), why: why.optional(), ...basis }, annotations: adds,
+  }, ({ fact, standing, why, ...b }) => run((s) => create(s, "memory", { title: fact, standing, why }, b)));
   server.registerTool("update_memory", {
     title: "Change a memory", description: "Replaces a memory with how it is now. Give the whole fact.",
-    inputSchema: { ref: memoryRef, fact: z.string().trim().min(1).max(2000), ...basis }, annotations: removes,
-  }, ({ ref, fact, ...b }) => run((s) => update(s, ref, "memory", { title: fact }, b)));
+    inputSchema: { ref: memoryRef, fact: z.string().trim().min(1).max(2000), standing: standing.optional(), why: why.optional(), ...basis }, annotations: removes,
+  }, ({ ref, fact, standing, why, ...b }) => run((s) => update(s, ref, "memory", { title: fact, standing, why }, b)));
   server.registerTool("create_task", {
     title: "Add a task", description: "Adds something someone in the club needs to do.",
     inputSchema: { title: title.describe("Short, starting with a verb."), notes: notes.optional(), role: role.optional(), assignee: short.optional().describe("The person who owns it, if known."), due_date: day.optional(), meeting: meetingRef.optional().describe("The meeting it's for, like e12."), ...basis }, annotations: adds,

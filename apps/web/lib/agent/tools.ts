@@ -5,6 +5,8 @@ import { AGENT, saveChange, saveNew } from "../activity";
 import { Problem } from "../answer";
 import { getDb } from "../db";
 import { addTopic } from "../meetings/topics";
+import { roomForRule, RULES_FULL, withHistory } from "../standing";
+import { checkLessons, MAX_LESSONS } from "./reflect";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
@@ -35,6 +37,9 @@ const calendar = {
   type: "string", enum: ["officers", "members"],
   description: "Which Google calendar shows it. members: general meetings on the club's schedule; anyone can see the title, time and place. officers (default): everything else.",
 };
+
+const standing = { type: "boolean", description: "True if it says how the club does things from now on, like where updates get posted. You see those every time." };
+const why = { type: "string", description: "For a standing rule: what was done or tried before, and why it's this way now. Added to the rule's history with the date." };
 
 const NEW_NOTES = "Replaces the notes it has now, so keep what's still useful and add to it.";
 
@@ -82,11 +87,15 @@ export const TOOL_DEFS: ToolDef[] = [
   }, ["ref", "sources"]),
   fn("remember", "Save one lasting fact about the club that isn't a task or event (a decision, a contact, how something works).", {
     fact: { type: "string", description: "One fact that makes sense on its own months from now: full names, and the date if it could change." },
+    standing,
+    why,
     sources,
   }, ["fact", "sources"]),
   fn("update_memory", "Change a remembered fact when something new replaces or adds to it. Give the whole fact as it is now.", {
     ref: { type: "string", description: "Memory ref, e.g. f4." },
     fact: { type: "string" },
+    standing,
+    why,
     sources,
   }, ["ref", "fact", "sources"]),
   fn("add_topic", "Put something on the list for the next officer meeting: a question to the officers that nobody answered, or something they have to decide together. Not for things one person can just do; those are tasks. Check the list first.", {
@@ -99,6 +108,16 @@ export const TOOL_DEFS: ToolDef[] = [
     sources,
   }, ["ref", "reason", "sources"]),
 ];
+
+/** For looking back at a week or a semester. The only way anything gets into that record. */
+export const REFLECTION_TOOL_DEFS: ToolDef[] = [
+  ...TOOL_DEFS.filter((t) => ["remember", "update_memory", "delete_item"].includes(t.function.name)),
+  fn("save_reflection", "Save what you learned. Call it once, last.", {
+    text: { type: "string", description: "What happened and what came of it, for your later reflections: at most 300 words for a week, 700 for a semester. Real examples, no filler. Empty if there was nothing." },
+    lessons: { type: "array", items: { type: "string" }, description: `Every lesson that still applies, earlier ones included, most useful first. At most ${MAX_LESSONS}. This replaces the list.` },
+  }, ["text", "lessons"]),
+];
+const REFLECTING = ["search", "read", ...REFLECTION_TOOL_DEFS.map((t) => t.function.name)];
 
 /** What's shown on each side of something it reads. */
 const AROUND = 5;
@@ -151,6 +170,8 @@ export type ToolContext = {
   finder: Finder;
   /** The daily review may change an item because of the date alone, with nothing to cite. */
   review?: boolean;
+  /** Set while it looks back at a week or semester: it can only change memories, and saves what it learned here. */
+  reflection?: { saved: boolean; save: (text: string, lessons: string[]) => Promise<void> };
 };
 
 export type MessageRef = { ref: string; capture: Capture };
@@ -219,6 +240,8 @@ function searchOptions(a: Args): SearchOptions {
 }
 async function sourceIds(a: Args, ctx: ToolContext): Promise<string[]> {
   const refs = a.sources;
+  // What it learns there can come from a transcript or its own work, which have no refs. The rule's history says why.
+  if (ctx.reflection && (refs === undefined || (Array.isArray(refs) && !refs.length))) return [];
   if (ctx.review && a.ref && (refs === undefined || (Array.isArray(refs) && !refs.length))) return [];
   if (!Array.isArray(refs) || refs.length === 0) throw new ToolError("sources must list at least one ref");
   const found = refs.map((r) => {
@@ -265,6 +288,16 @@ async function calendarFor(a: Args, ctx: ToolContext, date: string): Promise<{ o
   return { on: asked, said: "" };
 }
 
+/** Standing rules are always in front of the agents, so a stranger's email can't make one, and there's a limit. */
+async function standingArg(a: Args, ctx: ToolContext, now?: ClubItem) {
+  if (a.standing === undefined || a.standing === null) return undefined;
+  if (typeof a.standing !== "boolean") throw new ToolError("standing must be true or false");
+  if (a.standing && ctx.mail.limited) throw new ToolError("Messages from outside the club can't make a standing rule. Save it as an ordinary memory instead");
+  if (a.standing && !now?.standing && !(await roomForRule(ctx.runId))) throw new ToolError(RULES_FULL);
+  return a.standing;
+}
+const dayOf = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+
 async function madeInGoogle(itemId: string) {
   const [link] = await getDb().select().from(calendarEvents).where(eq(calendarEvents.itemId, itemId));
   return Boolean(link && link.eventId !== itemId.replaceAll("-", ""));
@@ -297,7 +330,7 @@ const said = (m: MessageRef, text = m.capture.text) => {
 /** One line about a match, with a ref the agent can read or cite. */
 export function describeHit(h: Hit, ctx: ToolContext, length: number) {
   if (h.kind === "doc") return `${ctx.docs.add(h.doc)} “${h.doc.file.name}” ${h.doc.section.heading}: ${excerpt(h.doc.section.text, h.words, length)}`;
-  if (h.kind === "item") return `${h.item.ref} [${h.item.kind}${h.item.done ? ", done" : ""}] ${h.item.title}${h.item.assignee ? ` (${h.item.assignee})` : ""}`;
+  if (h.kind === "item") return `${h.item.ref} [${h.item.kind}${h.item.done ? ", done" : ""}${h.item.standing ? ", standing rule" : ""}] ${h.item.title}${h.item.assignee ? ` (${h.item.assignee})` : ""}`;
   const m = ctx.timeline.find((t) => t.capture.id === h.captureId);
   // Outside email is left out until the batch is limited (see mail.ts).
   if (!m || (isOutside(ctx.mail.emails, m.capture) && !ctx.mail.limited)) return "";
@@ -341,7 +374,7 @@ async function readRef(ref: string, ctx: ToolContext) {
   markShown(ctx.mail, rows);
   const from = rows.map((c): MessageRef => ctx.timeline.find((m) => m.capture.id === c.id) ?? { ref: "-", capture: c });
   return [
-    `${item.ref} [${item.kind}${item.done ? ", done" : ""}] ${item.title}`,
+    `${item.ref} [${item.kind}${item.done ? ", done" : ""}${item.standing ? ", standing rule" : ""}] ${item.title}`,
     item.assignee && `Assignee: ${item.assignee}`, item.date && `Date: ${item.date}`, item.notes && `Notes: ${item.notes}`,
     from.length && `From:\n${from.map((m) => said(m, changesOnly(m.capture.text))).join("\n")}`,
   ].filter(Boolean).join("\n");
@@ -356,6 +389,7 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     if (typeof allowed === "string") throw new ToolError(allowed);
     a = allowed;
   }
+  if (ctx.reflection && !REFLECTING.includes(name)) throw new ToolError("You can only change memories while looking back");
   const change = (item: ClubItem, set: Partial<typeof clubItems.$inferInsert>, detail?: string) => db.transaction(async (tx) => {
     // As it is now: an officer may have clicked something since the agent read it, and that wins.
     const [current] = await tx.select().from(clubItems).where(eq(clubItems.id, item.id)).for("update");
@@ -414,18 +448,18 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     case "remember": {
       const ref = await nextRef(ctx, "memory");
       const values = {
-        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
+        runId: ctx.runId, kind: "memory", ref, title: str(a, "fact", true)!, standing: await standingArg(a, ctx), notes: withHistory(null, str(a, "why"), dayOf(ctx.at)), sourceIds: await sourceIds(a, ctx), createdInBatch: ctx.batch,
       } as const;
       await db.transaction((tx) => saveNew(tx, AGENT, values));
       return `Remembered ${ref}`;
     }
     case "update_memory": {
       const item = await findItem(ctx, str(a, "ref", true), "memory");
-      await change(item, { title: str(a, "fact", true)!, sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)) });
+      await change(item, { title: str(a, "fact", true)!, standing: await standingArg(a, ctx, item), notes: withHistory(item, str(a, "why"), dayOf(ctx.at)), sourceIds: mergeSources(item.sourceIds, await sourceIds(a, ctx)) });
       return `Updated memory ${item.ref}`;
     }
     case "delete_item": {
-      const item = await findItem(ctx, str(a, "ref", true));
+      const item = await findItem(ctx, str(a, "ref", true), ctx.reflection ? "memory" : undefined);
       const reason = str(a, "reason", true)!;
       if (item.calendar === "members" && (await madeInGoogle(item.id))) throw new ToolError("an officer put that on the members' calendar, so only an officer can delete it. Create a task to check it instead");
       await change(item, {
@@ -436,6 +470,17 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
     }
     case "add_topic":
       return addTopic(AGENT, str(a, "text", true)!, { runId: ctx.runId, sourceIds: await sourceIds(a, ctx) }).then(() => "Added to the list for the next officer meeting", (e) => { throw e instanceof Problem ? new ToolError(e.message) : e; });
+    case "save_reflection": {
+      if (!ctx.reflection) throw new ToolError("There's nothing to look back on now");
+      if (a.text !== undefined && a.text !== null && typeof a.text !== "string") throw new ToolError("text must be a string");
+      if (!Array.isArray(a.lessons) || a.lessons.some((l) => typeof l !== "string")) throw new ToolError("lessons must be a list of strings, with every lesson that still applies");
+      const lessons = (a.lessons as string[]).map((l) => wellFormed(l.replace(/\s+/g, " ").trim())).filter(Boolean);
+      const wrong = checkLessons(lessons);
+      if (wrong) throw new ToolError(wrong);
+      await ctx.reflection.save(wellFormed(String(a.text ?? "").trim()), lessons);
+      ctx.reflection.saved = true;
+      return "Saved";
+    }
     case "draft_reply":
       return draftReply(a, ctx);
     default:

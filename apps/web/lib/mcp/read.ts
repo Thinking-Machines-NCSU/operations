@@ -5,6 +5,7 @@ import { recentActivity, type ActivityEntry } from "../activity";
 import { CLUB_HANDBOOK } from "../agent/handbook";
 import { excerpt, lookupLoosely, visibleFiles } from "../agent/lookup";
 import { getDb } from "../db";
+import { standingRules } from "../standing";
 import { CLUB_CHANNELS } from "../discord";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { changesOnly } from "../drive/text";
@@ -45,7 +46,7 @@ export function describeItem(i: ClubItem) {
   const time = i.startTime ? ` ${i.startTime}${i.endTime ? `–${i.endTime}` : ""}` : "";
   const facts = [
     i.date && `${i.kind === "task" ? "due " : ""}${withWeekday(i.date)}${time}`, i.location, i.assignee && `owner: ${i.assignee}`, i.role && `role: ${i.role}`,
-    i.calendar && `on the ${i.calendar}' calendar`, i.done && "done",
+    i.calendar && `on the ${i.calendar}' calendar`, i.done && "done", i.standing && "standing rule",
   ].filter(Boolean);
   return `${i.ref} [${i.kind}] ${oneLine(i.title)}${facts.length ? ` (${facts.join("; ")})` : ""}`;
 }
@@ -79,7 +80,7 @@ export function describeActivity(e: ActivityEntry) {
 export async function overview() {
   const db = getDb(), day = today();
   const own = and(isNull(clubItems.runId), isNull(clubItems.deletedAt));
-  const [team, [brief], items, files, [heard], meeting, topics] = await Promise.all([
+  const [team, [brief], items, files, [heard], meeting, topics, rules] = await Promise.all([
     db.select().from(officers).where(eq(officers.active, true)).orderBy(asc(officers.name)),
     db.select().from(clubBriefs).where(isNull(clubBriefs.runId)).orderBy(desc(clubBriefs.day)).limit(1),
     db.select().from(clubItems).where(and(own, eq(clubItems.done, false), or(eq(clubItems.kind, "task"), and(eq(clubItems.kind, "event"), gte(clubItems.date, day)))))
@@ -88,12 +89,14 @@ export async function overview() {
     db.select({ at: max(captures.postedAt) }).from(captures).where(inArray(captures.channelId, Object.keys(CLUB_CHANNELS))),
     nextMeetingLine(),
     topicLines(),
+    standingRules(null),
   ]);
   const drafts = await draftSummaries(items.map((i) => i.id));
   const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map((i) => describeItem(i) + draftNote(drafts[i.id]) + withNotes(i)).join("\n") || "(none)";
   return [
     `Today is ${withWeekday(day)} (Eastern time).`,
     `# Officers\n${team.map((o) => `${o.name}${o.roles.length ? ` (${o.roles.join(", ")})` : ""}`).join("\n")}`,
+    rules.length > 0 && `# Standing rules (how the club does things; read one to see what was tried before)\n${rules.map((i) => `${i.ref} ${oneLine(i.title)}`).join("\n")}`,
     // Its source refs only mean something to the club's own agent.
     brief && `# What the club is working on (written ${brief.day} by the club's agent)\n${brief.text.replace(/\[[^\]\n]*\]/g, (m) => m.replace(/\b[dmtef]\d+\b,?\s*/g, "")).replace(/ ?\[\s*\]/g, "")}`,
     meeting && `# Next meeting\n${meeting}`,

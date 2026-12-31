@@ -1,5 +1,5 @@
 import "server-only";
-import { captures, clubBriefs, clubItems, driveFiles, driveSections, type Capture, type ClubItem } from "@operations/core";
+import { captures, clubBriefs, clubReflections, clubItems, driveFiles, driveSections, type Capture, type ClubItem } from "@operations/core";
 import { and, eq, inArray, isNull, lte, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getDb } from "../db";
 import type { DocHit } from "../drive/search";
@@ -16,7 +16,7 @@ export type Hit = { words: string[]; score: number; rarest: number } & (
 );
 
 /** The items or briefs of one test run, or the club's own when there's no run. */
-export const ownedBy = (runId: string | null, table: typeof clubItems | typeof clubBriefs = clubItems) => (runId ? eq(table.runId, runId) : isNull(table.runId));
+export const ownedBy = (runId: string | null, table: typeof clubItems | typeof clubBriefs | typeof clubReflections = clubItems) => (runId ? eq(table.runId, runId) : isNull(table.runId));
 
 /** Cutting text can split an emoji in half, and Postgres refuses to save the halves. */
 export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/g, "");

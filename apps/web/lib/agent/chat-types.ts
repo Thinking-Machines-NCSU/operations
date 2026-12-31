@@ -4,7 +4,7 @@ import type { ClubItem } from "@operations/core";
 // sends the earlier turns along each time.
 
 /** What an officer can put back after the agent changed it. */
-export type Undoable = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done">>;
+export type Undoable = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done" | "standing">>;
 
 /** One task, event or memory the agent touched. */
 export type ChatChange = {

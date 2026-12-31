@@ -47,14 +47,14 @@ export function wakeups(steps: TestStep[]): Wakeup[] {
   return [...new Set(steps.map((s) => s.batch))].map((batch) => {
     const mine = steps.filter((s) => s.batch === batch);
     const input = mine.find((s) => s.text?.startsWith("Input ("))?.text?.replace(/^.*\n/, "") ?? "";
-    const [, after = ""] = input.split(/\n(?:New messages|Today's messages \(already handled\)):\n/);
+    const [, after = ""] = input.split(/\n(?:New messages|(?:Today|This week)'s messages \(already handled\)):\n/);
     const cut = after.search(/\nPossibly related \(/);
     const turns = mine.filter((s) => !s.text?.startsWith("Input ("));
     const seen = new Set(input.match(REF) ?? []);
     let n = 0;
     return {
-      batch, input, review: batch.includes("daily review"),
-      fresh: (cut < 0 ? after : after.slice(0, cut)).split(/\n\nThe day is over|\nThe day is over/)[0]!.trim(), related: cut < 0 ? "" : after.slice(cut).trim(),
+      batch, input, review: /daily review|reflection$/.test(batch),
+      fresh: (cut < 0 ? after : after.slice(0, cut)).split(/\n+(?:The (?:day|week) is over|What was said in recorded|What you did this week)/)[0]!.trim(), related: cut < 0 ? "" : after.slice(cut).trim(),
       turns: turns.map((step, i) => {
         const later = turns.slice(i + 1).flatMap((s) => s.toolCalls ?? []);
         // Everything asked for in one reply is judged by what it knew when it asked.

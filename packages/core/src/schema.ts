@@ -314,6 +314,8 @@ export const clubItems = pgTable(
     ref: text("ref").notNull(),
     title: text("title").notNull(),
     notes: text("notes"),
+    /** A memory that says how the club does things from now on. The agents always see these; its notes hold what was tried before and why it changed. */
+    standing: boolean("standing").notNull().default(false),
     role: clubRole("role"),
     assignee: text("assignee"),
     /** Task due date or event date, YYYY-MM-DD. */
@@ -460,6 +462,25 @@ export const clubBriefs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("club_briefs_run_day_uq").on(t.runId, t.day).nullsNotDistinct()],
+).enableRLS();
+
+/** What the agent learned from looking back at its own work, once a week and at the end of a semester. Only that wakeup writes here. */
+export const clubReflections = pgTable(
+  "club_reflections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The test run it belongs to; null for the club's own. */
+    runId: uuid("run_id").references(() => testRuns.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"week" | "semester">().notNull(),
+    /** The last day it looks back on, YYYY-MM-DD, Eastern time. */
+    day: text("day").notNull(),
+    /** What happened and what came of it. Later reflections read it. Empty if there was nothing to say. */
+    text: text("text").notNull(),
+    /** Every lesson that still applies, earlier ones included. The latest row's are shown to the agent each time it wakes up. */
+    lessons: text("lessons").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("club_reflections_run_kind_day_uq").on(t.runId, t.kind, t.day).nullsNotDistinct()],
 ).enableRLS();
 
 // ---------------------------------------------------------------------------------------------

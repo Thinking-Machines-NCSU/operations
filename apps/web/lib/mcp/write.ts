@@ -6,12 +6,13 @@ import { saveChange, saveNew, type Actor, type Tx } from "../activity";
 import { getDb } from "../db";
 import { citeSection } from "../drive/search";
 import { removeSecrets } from "../private";
+import { roomForRule, RULES_FULL, withHistory } from "../standing";
 import type { AgentSession } from "./auth";
 import { describeItem, docPart, itemByRef, NOTES_CHANNEL, ToolError, today } from "./read";
 
 // What an officer's agent can change. The officer's own words are saved with each change, so it can always be traced.
 
-type Fields = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done" | "meetingId">>;
+type Fields = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done" | "meetingId" | "standing">>;
 export type Basis = { said: string; based_on?: string[] };
 
 /** Club logins are never saved, even when an officer asks. */
@@ -59,8 +60,10 @@ export async function meetingId(ref: string | null | undefined) {
 
 const PREFIX = { task: "t", event: "e", memory: "f" } as const;
 
-export async function create(s: AgentSession, kind: ClubItem["kind"], fields: Fields & { title: string }, basis: Basis) {
-  noSecrets(basis.said, fields.title, fields.notes, fields.location);
+export async function create(s: AgentSession, kind: ClubItem["kind"], { why, ...fields }: Fields & { title: string; /** What was tried before, for a standing rule. */ why?: string }, basis: Basis) {
+  noSecrets(basis.said, fields.title, fields.notes, fields.location, why);
+  if (fields.standing && !(await roomForRule(null))) throw new ToolError(RULES_FULL);
+  if (why) fields.notes = withHistory(null, why, today());
   checkTimes(fields);
   const cited = await cite(basis.based_on);
   const item = await getDb().transaction(async (tx) => {
@@ -75,8 +78,8 @@ export async function create(s: AgentSession, kind: ClubItem["kind"], fields: Fi
 }
 
 /** Only what's given changes; null clears it. */
-export async function update(s: AgentSession, ref: string, kind: ClubItem["kind"] | null, fields: Fields & { deletedAt?: Date }, basis: Basis) {
-  noSecrets(basis.said, fields.title, fields.notes, fields.location);
+export async function update(s: AgentSession, ref: string, kind: ClubItem["kind"] | null, { why, ...fields }: Fields & { deletedAt?: Date; /** Added to a memory's history. */ why?: string }, basis: Basis) {
+  noSecrets(basis.said, fields.title, fields.notes, fields.location, why);
   const { id } = await itemByRef(ref);
   const cited = await cite(basis.based_on);
   const set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as typeof fields;
@@ -85,6 +88,8 @@ export async function update(s: AgentSession, ref: string, kind: ClubItem["kind"
     const [item] = await tx.select().from(clubItems).where(eq(clubItems.id, id)).for("update");
     if (!item || item.deletedAt) throw new ToolError(`${ref} was just deleted.`);
     if (kind && item.kind !== kind) throw new ToolError(`${ref} is a ${item.kind}, not a ${kind}.`);
+    if (set.standing && !item.standing && !(await roomForRule(null))) throw new ToolError(RULES_FULL);
+    if (why) set.notes = withHistory(item, why, today());
     // Without a start, an event lasts all day.
     if (set.startTime === null && set.endTime === undefined) set.endTime = null;
     checkTimes({ ...item, ...set });

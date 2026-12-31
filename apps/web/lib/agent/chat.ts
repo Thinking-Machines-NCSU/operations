@@ -40,7 +40,7 @@ const STEPS: Record<string, string> = {
 const stepText = (tool: string, args: Record<string, unknown>) =>
   tool === "search" && typeof args.query === "string" ? `Searching for “${args.query.slice(0, 60)}”` : STEPS[tool] ?? "Saving";
 
-const UNDOABLE = ["title", "notes", "role", "assignee", "date", "startTime", "endTime", "location", "done"] as const satisfies (keyof ClubItem)[];
+const UNDOABLE = ["title", "notes", "role", "assignee", "date", "startTime", "endTime", "location", "done", "standing"] as const satisfies (keyof ClubItem)[];
 /** The fields that differ, as they were before. */
 export const undoable = (before: ClubItem, after: ClubItem): Undoable => Object.fromEntries(UNDOABLE.filter((k) => before[k] !== after[k]).map((k) => [k, before[k]]));
 
