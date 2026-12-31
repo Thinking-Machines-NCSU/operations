@@ -68,12 +68,16 @@ async function record(channel, people, heard, began) {
   try {
     await entersState(connection, VoiceConnectionStatus.Ready, 20_000).catch(() => { throw new Stop(`Couldn't connect to the call's audio (got as far as “${connection.state.status}”)`); });
     say(true, "In the call and recording");
-    connection.receiver.speaking.on("start", (id) => {
+    const { receiver } = connection;
+    // One packet it can't unlock ends the stream, so listen again the next time they speak.
+    const listen = (id, person) => receiver.subscribe(id, { end: { behavior: EndBehaviorType.Manual } }).on("data", (p) => person.add(p, Date.now() - began)).on("error", () => { person.bad++; });
+    receiver.speaking.on("start", (id) => {
+      if (heard.has(id) && !receiver.subscriptions.has(id)) listen(id, heard.get(id));
       const member = channel.guild.voiceStates.cache.get(id)?.member ?? channel.guild.members.cache.get(id);
       if (heard.has(id) || member?.user.bot) return;
       const person = new Person((turn) => app?.add({ ...turn, who: id, name: (member?.displayName ?? "Someone").slice(0, 100) }));
       heard.set(id, person);
-      connection.receiver.subscribe(id, { end: { behavior: EndBehaviorType.Manual } }).on("data", (p) => person.add(p, Date.now() - began)).on("error", () => { person.bad++; });
+      listen(id, person);
     });
     for (let empty = 0; ; await sleep(500)) {
       for (const p of heard.values()) p.check(Date.now() - began);

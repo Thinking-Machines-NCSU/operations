@@ -17,6 +17,8 @@ const HOUR = 3_600_000;
 const LONGEST = 3 * HOUR;
 /** Together these keep the cost under a dollar a day, whatever the bot does. */
 const PER_DAY = 10, MAX_SPOKEN_SECONDS = 6 * 3600;
+/** Words the club uses that speech-to-text wouldn't expect. Officers' names are added to these. */
+const CLUB_WORDS = ["Thinking Machines", "NC State", "Hunt Library", "Talley", "Panopto", "Linktree", "Luma", "Discord", "Claude", "DeepSeek", "OpenRouter", "Supabase", "GitHub", "LLM", "agent harness", "Student Government", "Get Involved"];
 
 export async function startRecording(channel: string) {
   const [today] = await getDb().select({ n: sql<number>`count(*)::int` }).from(recordings).where(gt(recordings.startedAt, new Date(Date.now() - 24 * HOUR)));
@@ -41,13 +43,14 @@ export type Spoken = { id: string; n: number; at: number; who: string; name: str
 export async function saveSpoken({ id, n, at, who, name, wav }: Spoken) {
   await running(id);
   const db = getDb(), mine = eq(recordingLines.recordingId, id);
-  const [[there], [so]] = await Promise.all([
+  const [[there], [so], team] = await Promise.all([
     db.select({ n: recordingLines.n }).from(recordingLines).where(and(mine, eq(recordingLines.n, n))),
-    db.select({ seconds: sql<number>`coalesce(sum(${recordingLines.seconds}), 0)::float8` }).from(recordingLines).where(mine),
+    db.select({ seconds: sql<number>`coalesce(sum(${recordingLines.seconds}), 0)::float8` }).from(recordingLines).innerJoin(recordings, eq(recordings.id, recordingLines.recordingId)).where(gt(recordings.startedAt, new Date(Date.now() - 24 * HOUR))),
+    db.select({ name: officers.name }).from(officers).where(eq(officers.active, true)),
   ]);
   if (there) return;
-  if (so!.seconds > MAX_SPOKEN_SECONDS) throw new Problem("That's more speech than one meeting can have.");
-  const { text, cost } = await transcribe(wav), words = removeSecrets(text);
+  if (so!.seconds > MAX_SPOKEN_SECONDS) throw new Problem("That's more speech than one day can have.");
+  const { text, cost } = await transcribe(wav, [...new Set([...team.map((o) => o.name), name, ...CLUB_WORDS])]), words = removeSecrets(text);
   await db.transaction(async (tx) => {
     // Held, so two people's first words can't make two meetings.
     const [row] = await tx.select().from(recordings).where(eq(recordings.id, id)).for("update");

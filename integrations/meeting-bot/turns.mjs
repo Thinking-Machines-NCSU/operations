@@ -8,8 +8,10 @@ export const RATE = 16_000;
 const PAUSE_MS = 1500;
 /** Someone who keeps talking is cut at their next breath after this long, or at the latest after LONGEST_MS. */
 const LONG_MS = 30_000, BREATH_MS = 200, LONGEST_MS = 85_000;
-/** Less than this is a cough or a click. Whisper makes up words for those. */
+/** Less than this is a cough or a click. Speech-to-text makes up words for those. */
 const SHORTEST_S = 0.3, QUIET = 300;
+/** Silence added around each turn. Discord cuts in right at the first sound, and speech-to-text often misses a word at the very edge. */
+const EDGE = Buffer.alloc(RATE * 0.3 * 2);
 
 export class Person {
   decoder = new OpusScript(RATE, 1, OpusScript.Application.VOIP);
@@ -44,7 +46,7 @@ export class Person {
     this.turn = null;
     if (!t || t.spoken / RATE < SHORTEST_S || t.loudest < QUIET) return;
     this.turns++; this.seconds += t.spoken / RATE; this.loudest = Math.max(this.loudest, t.loudest);
-    this.done({ at: t.at, wav: wav(t.parts) });
+    this.done({ at: t.at, wav: wav([EDGE, ...t.parts, EDGE]) });
   }
 }
 
