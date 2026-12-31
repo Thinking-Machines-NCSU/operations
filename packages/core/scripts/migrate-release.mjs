@@ -32,7 +32,9 @@ try {
   }
 } catch (e) {
   const code = String(e?.code ?? e?.cause?.code ?? "unknown");
-  const hint = { "28P01": ": wrong password", ENETUNREACH: ": use Supabase's session pooler address (port 5432)", ENOTFOUND: ": the host in it doesn't exist", XX000: ": wrong user or project in the address", ERR_INVALID_URL: ": the address is malformed; special characters in the password must be encoded" }[code] ?? "";
+  // The pooler uses one code for several problems. Only this script's own words are printed, never the message.
+  const full = /max ?clients/i.test(`${e?.message} ${e?.cause?.message}`);
+  const hint = full ? ": all of the database's connections are in use. Run this release again in a minute" : { "28P01": ": wrong password", ENETUNREACH: ": use Supabase's session pooler address (port 5432)", ENOTFOUND: ": the host in it doesn't exist", XX000: ": wrong user or project in the address", ERR_INVALID_URL: ": the address is malformed; special characters in the password must be encoded" }[code] ?? "";
   stop(`Database update failed (${/^\w{1,40}$/.test(code) ? code : "unknown"}${hint}). Run npm run db:migrate locally to see the full error.`);
 } finally {
   await sql?.end({ timeout: 5 }).catch(() => {});
