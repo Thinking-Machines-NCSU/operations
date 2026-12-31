@@ -1,56 +1,21 @@
 "use client";
 import Link from "next/link";
 import { dueLabel, longDay, timeRange } from "./dates";
-import { useItemDetails, type SourceMessage, type SourceView } from "./item-details";
+import { useItemDetails } from "./item-details";
+import { SourceList } from "./item-sources";
 import { useItems } from "./items";
+import { MeetingPanel } from "./meeting/panel";
+import { StartPage } from "./meeting/start-page";
 import { RoleIcon } from "./role-icon";
 import { ROLE_LABELS } from "./roles";
 import { Sharing } from "./sharing";
 import { Sidebar } from "./sidebar";
 import { Bar } from "./skeleton";
 
-/** Long emails and docs start folded. */
-const FOLD_AT = 900;
-
-/** Other people's words: always plain text. */
-function LongText({ text }: { text: string }) {
-  if (text.length <= FOLD_AT) return <div className="source-text">{text}</div>;
-  const space = text.lastIndexOf(" ", FOLD_AT);
-  const at = space > 0 ? space : FOLD_AT;
-  return (
-    <>
-      <div className="source-text">{text.slice(0, at)}</div>
-      <details><summary>Show the rest</summary><div className="source-text">{text.slice(at).trimStart()}</div></details>
-    </>
-  );
-}
-
-const Head = ({ message }: { message: SourceMessage }) => (
-  <div className="source-head"><strong>{message.from}</strong><span className="muted">{message.at}</span></div>
-);
-
-const Nearby = ({ title, messages }: { title: string; messages: SourceMessage[] }) => messages.length > 0 && (
-  <details>
-    <summary>{title}</summary>
-    {messages.map((m) => <div key={m.id} className="nearby"><Head message={m} /><LongText text={m.text} /></div>)}
-  </details>
-);
-
-const Source = ({ source }: { source: SourceView }) => (
-  <li className="source">
-    <Nearby title="Show what came before" messages={source.before} />
-    <Head message={source} />
-    {source.context && <div className="muted small">{source.context}</div>}
-    <LongText text={source.text} />
-    <Nearby title="Show what came after" messages={source.after} />
-    {source.now && <details><summary>How this part reads now</summary><LongText text={source.now} /></details>}
-    {source.url && <a href={source.url} target="_blank" rel="noreferrer">{source.app ? `Open in ${source.app}` : "Open the original"}</a>}
-  </li>
-);
-
-/** The open item's sidebar, if one is open. */
+/** The open item's sidebar, or its page if it's a meeting that has one. */
 export function ItemPanel({ today, onCalendar = false }: { today: string; /** Shows who can see an event, and no link to the Calendar page. */ onCalendar?: boolean }) {
-  const { openId } = useItems();
+  const { openId, hasPage } = useItems();
+  if (openId && hasPage(openId)) return <MeetingPanel key={openId} id={openId} today={today} />;
   return openId && <Panel key={openId} id={openId} today={today} onCalendar={onCalendar} />;
 }
 
@@ -91,10 +56,11 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
         {onCalendar && isEvent && <Sharing id={id} calendar={item.calendar} status={details?.sharing ?? null} onSaved={reload} />}
         <section>
           <h3>{sources && sources.length > 1 ? `Where this came from (${sources.length})` : "Where this came from"}</h3>
-          {!sources ? waiting : sources.length ? <ul className="sources">{sources.map((s) => <Source key={s.id} source={s} />)}</ul> : <p className="muted">No source was saved for this.</p>}
+          {!sources ? waiting : sources.length ? <SourceList sources={sources} /> : <p className="muted">No source was saved for this.</p>}
         </section>
       </div>
       <div className="sidebar-actions">
+        {isEvent && item.date && <StartPage id={id} date={item.date} />}
         {isEvent && item.date && !onCalendar && <Link className="button" href={`/calendar?date=${item.date}&item=${id}`}>Open in calendar</Link>}
         {!isEvent && <button type="button" className={item.done ? undefined : "primary"} onClick={() => markDone(item, !item.done)}>{item.done ? "Not done yet" : "Mark done"}</button>}
         <button type="button" onClick={() => remove(item)}>Delete</button>

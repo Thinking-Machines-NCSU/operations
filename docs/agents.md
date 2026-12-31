@@ -27,6 +27,7 @@ A meeting is a calendar event plus a row in `meetings`: its topic, who leads it,
 - `lib/meetings/plan.ts`: reads the agenda out of the page, says what's not ready, and lists the usual tasks. `guide.ts` is how the club plans meetings, given to every agent.
 - `lib/meetings/store.ts`: every change, from the app or an agent. It refuses a save over someone else's, and refuses logins. `meeting_edits` keeps how each part was before, so it can be put back.
 - `/api/meetings`: what the page in the app uses. `lib/meetings/view.ts` has the shapes.
+- `components/meeting`: the page officers edit. `markdown.ts` turns it into a document and back, and leaves every block nobody touched exactly as it was written. It opens for any event with a page, from Home, Calendar or `/meetings`. `/meetings/<ref>` opens it too.
 - `/meetings/import`: brings the club doc's schedule and weekly plans in, for an admin to check first. After that the app has the real copy.
 
 ## Vector search and comparing runs

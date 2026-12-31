@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState, type R
 import { deleteItem, restoreItem, setDone } from "@/app/memory/actions";
 import { BASE_PATH } from "@/lib/paths";
 import { warmDetails } from "./item-details";
+import { warmMeeting } from "./meeting/data";
 import { useToast } from "./toast";
 
 /** What the pages and the sidebar show of a task or event. */
@@ -52,6 +53,9 @@ type Items = {
   /** The address with this item open, or with none. */
   hrefFor: (id: string | null) => string;
   close: () => void;
+  /** Whether an event has a meeting page, which opens instead of the sidebar. */
+  hasPage: (id: string) => boolean;
+  addPage: (id: string) => void;
   params: { get: (key: string) => string | null };
   /** Goes to another address on this page right away. */
   moveTo: (href: string) => void;
@@ -63,11 +67,12 @@ const ItemsContext = createContext<Items | null>(null);
 export const useItems = () => useContext(ItemsContext)!;
 
 /** Holds a page's tasks and events, and which one is open, so clicks don't wait for the server. */
-export function ItemsProvider({ items: sent, children }: { items: Item[]; children: ReactNode }) {
+export function ItemsProvider({ items: sent, pages, children }: { items: Item[]; /** The events with a meeting page. */ pages: string[]; children: ReactNode }) {
   const { path, params, moveTo } = useAddress();
   const toast = useToast();
   const [pending, setPending] = useState<Pending[]>([]);
   const [last, setLast] = useState(sent);
+  const [started, setStarted] = useState<string[]>([]);
   if (last !== sent) {
     setLast(sent);
     setPending(pending.filter((p) => !p.saved));
@@ -117,15 +122,15 @@ export function ItemsProvider({ items: sent, children }: { items: Item[]; childr
     const back = item.done ? { remove: item.id } : adding(item);
     run("Deleted. The agent won't add it back.", () => save({ remove: item.id }, deleteItem, item.id), () => save(back, restoreItem, item.id));
   };
-  return <ItemsContext value={{ items, openId, hrefFor, close, params, moveTo, markDone, remove }}>{children}</ItemsContext>;
+  return <ItemsContext value={{ items, openId, hrefFor, close, hasPage: (id) => pages.includes(id) || started.includes(id), addPage: (id) => setStarted((all) => [...all, id]), params, moveTo, markDone, remove }}>{children}</ItemsContext>;
 }
 
 /** Opens an item's sidebar, or closes it if it's already open. */
 export function ItemLink({ item, children, ...rest }: { item: string; id?: string; className?: string; title?: string; children: ReactNode }) {
-  const { openId, hrefFor, moveTo } = useItems();
+  const { openId, hrefFor, moveTo, hasPage } = useItems();
   const href = hrefFor(item === openId ? null : item);
   return (
     <Link {...rest} href={href} prefetch={false} scroll={false} aria-current={item === openId ? "true" : undefined}
-      onPointerEnter={() => warmDetails(item)} onNavigate={(e) => { e.preventDefault(); moveTo(href); }}>{children}</Link>
+      onPointerEnter={() => (hasPage(item) ? warmMeeting : warmDetails)(item)} onNavigate={(e) => { e.preventDefault(); moveTo(href); }}>{children}</Link>
   );
 }

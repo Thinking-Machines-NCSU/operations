@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-const LINKS = [["/", "Home"], ["/calendar", "Calendar"], ["/replies", "Drafts"], ["/memory", "Memory"]] as const;
+const LINKS = [["/", "Home"], ["/calendar", "Calendar"], ["/meetings", "Meetings"], ["/replies", "Drafts"], ["/memory", "Memory"]] as const;
 
 export function NavLinks({ drafts }: { drafts: number }) {
   const path = usePathname();

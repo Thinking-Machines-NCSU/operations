@@ -9,6 +9,7 @@ import { requireOfficer } from "@/lib/auth";
 import { calendarState } from "@/lib/calendar/sync";
 import { getDb } from "@/lib/db";
 import { forBrowser, isQuiet } from "@/lib/item-details";
+import { withPages } from "@/lib/meetings/pages";
 
 /** Loads the days. Moving between months, weeks and days, and opening items, happens in the browser. */
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ view?: string; date?: string; all?: string }> }) {
@@ -17,14 +18,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const today = clubToday();
   const place = readPlace((key) => params[key as "view" | "date" | "all"], today);
   const loaded = loadedAround(place.date);
-  const [items, google] = await Promise.all([
+  const [items, google, pages] = await Promise.all([
     getDb().select().from(clubItems)
       .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), between(clubItems.date, loaded.from, loaded.to), or(eq(clubItems.kind, "event"), and(eq(clubItems.kind, "task"), eq(clubItems.done, false)))))
       .orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`, asc(clubItems.createdAt), asc(clubItems.id)),
     calendarState(),
+    withPages(),
   ]);
   return (
-    <ItemsProvider items={items.map(forBrowser)}>
+    <ItemsProvider items={items.map(forBrowser)} pages={pages}>
       <CalendarView
         loaded={loaded}
         today={today}

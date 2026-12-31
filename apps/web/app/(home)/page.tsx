@@ -18,6 +18,9 @@ import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { meetingPlan } from "@/lib/drive/search";
 import { forBrowser } from "@/lib/item-details";
+import { withPages } from "@/lib/meetings/pages";
+import { agendaOf } from "@/lib/meetings/plan";
+import { findMeeting } from "@/lib/meetings/store";
 import { viewingAs } from "@/lib/view-as";
 
 const TIMELINE_ENTRIES = 100;
@@ -30,13 +33,15 @@ async function firstEvent(fits: SQL | undefined) {
   return event;
 }
 
-/** The next meeting for members, until it ends, with its plan from the club docs. */
+/** The next meeting for members, until it ends, with its plan: from its page, or else from the club docs. */
 async function nextMeeting(today: string) {
   const event = await firstEvent(and(eq(clubItems.calendar, "members"), or(
     gt(clubItems.date, today),
     and(eq(clubItems.date, today), or(isNull(clubItems.endTime), gt(clubItems.endTime, clubTime()))),
   )));
-  return event && { event, plan: await meetingPlan(event.date!) };
+  if (!event) return undefined;
+  const page = (await findMeeting(event.id))?.meeting;
+  return { event, plan: page ? { agenda: agendaOf(page.body), topic: page.topic, url: null } : await meetingPlan(event.date!) };
 }
 
 /** Loads the lists. Opening, closing and changing items happens in the browser: see ItemsProvider. */
@@ -47,8 +52,8 @@ export default async function Home() {
   const lastDay = addDays(today, WEEK_AHEAD);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
   // One after the other. There are only four database connections, and the top bar needs one before anything can show.
-  const comingUp = async () => ({ meeting: await nextMeeting(today), next: await firstEvent(gt(clubItems.date, lastDay)) });
-  const [items, { meeting, next }, activity, jar] = await Promise.all([getDb().select().from(clubItems)
+  const comingUp = async () => ({ meeting: await nextMeeting(today), next: await firstEvent(gt(clubItems.date, lastDay)), pages: await withPages() });
+  const [items, { meeting, next, pages }, activity, jar] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
       and(eq(clubItems.kind, "task"), eq(clubItems.done, false)),
       and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), lastDay)),
@@ -58,7 +63,7 @@ export default async function Home() {
   const others = [next, meeting?.event].filter((e) => e !== undefined).filter((e, i, all) => all.findIndex((x) => x.id === e.id) === i && !items.some((x) => x.id === e.id))
     .sort((a, b) => a.date!.localeCompare(b.date!));
   return (
-    <ItemsProvider items={[...items, ...others].map(forBrowser)}>
+    <ItemsProvider items={[...items, ...others].map(forBrowser)} pages={pages}>
       <main className="home">
         <Week today={today} meeting={meeting?.event.id} />
         <div className="home-columns">
