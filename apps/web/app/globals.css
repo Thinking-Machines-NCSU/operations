@@ -600,6 +600,8 @@ main.meetings { max-width: 1240px; padding: 20px 32px 80px; container: meetings 
 .meet-row { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px; border-radius: 14px; color: var(--text); text-decoration: none; }
 .meet-row:hover { background: var(--surface); }
 .meet-row.shown { background: var(--raised); }
+/* Already happened. Dimmer than small print, but still easy to read. */
+.meet-row.past, .meet-row.past .muted, .meet-row.past .meeting-row-day, .meet-row.past .meeting-row-day * { color: #969390; }
 .meet-row strong, .meet-without strong { font-weight: var(--w-title); line-height: 1.3; }
 .meet-row > :last-child > *, .meet-without > span > * { display: block; overflow-wrap: anywhere; }
 .meet-row .muted, .meet-without .muted { font-size: 14px; }

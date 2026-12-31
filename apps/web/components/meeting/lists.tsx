@@ -54,7 +54,7 @@ function Row({ event, about, today, shown }: { event: Item; about: About; today:
   const facts = [topic && !event.title.includes(topic) ? topic : lead && `Led by ${lead}`, coming && event.startTime && clock(event.startTime), coming && needed > 0 && `${needed} still needed`].filter(Boolean);
   return (
     <li>
-      <ItemLink item={event.id} id={`item-${event.id}`} className={`meet-row${shown ? " shown" : ""}`}>
+      <ItemLink item={event.id} id={`item-${event.id}`} className={`meet-row${shown ? " shown" : ""}${coming ? "" : " past"}`}>
         <span className="meeting-row-day"><span>{month}</span><strong>{number}</strong><span>{weekday}</span></span>
         <span><strong>{event.title}</strong><span className="muted">{facts.join(" · ")}</span></span>
       </ItemLink>
