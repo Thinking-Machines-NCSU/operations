@@ -1,13 +1,22 @@
-import type { MeetingDetails } from "@operations/core";
+import type { MeetingDetails, MeetingKind } from "@operations/core";
 import type { Item } from "@/components/items";
 import type { AgendaItem } from "../drive/agenda";
 import type { MeetingProblem } from "./store";
 
 // What the browser and /api/meetings say to each other. Types only.
 
+export type Topic = {
+  id: string; text: string; by: string; via: string | null; done: boolean;
+  /** The officer meeting it was carried over from, YYYY-MM-DD. */
+  from: string | null;
+};
+
 /** GET /api/meetings/<ref or event id>. Every change but a page save answers with this too. */
 export type MeetingView = MeetingDetails & {
   ref: string;
+  kind: MeetingKind;
+  /** What officers want to talk about, oldest first. Empty for members' meetings. */
+  topics: Topic[];
   /** Its name, day, time and place. */
   event: Item;
   /** Markdown. Raw HTML in it is text. */

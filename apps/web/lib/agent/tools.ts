@@ -2,7 +2,9 @@ import "server-only";
 import { calendarEvents, captures, CLUB_ROLES, clubItems, SEARCH_TYPES, type SearchOptions, type ClubItem, type ClubRole, type ClubCalendar } from "@operations/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { AGENT, saveChange, saveNew } from "../activity";
+import { Problem } from "../answer";
 import { getDb } from "../db";
+import { addTopic } from "../meetings/topics";
 import { citeSection, meetingSchedule, type DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
@@ -85,6 +87,10 @@ export const TOOL_DEFS: ToolDef[] = [
     fact: { type: "string" },
     sources,
   }, ["ref", "fact", "sources"]),
+  fn("add_topic", "Put something on the list for the next officer meeting: a question to the officers that nobody answered, or something they have to decide together. Not for things one person can just do; those are tasks. Check the list first.", {
+    text: { type: "string", description: "What to talk about, in one line that makes sense on its own: who raised it and what's needed." },
+    sources,
+  }, ["text", "sources"]),
   fn("delete_item", "Remove a task, event or memory that turned out wrong, duplicated, or cancelled.", {
     ref: { type: "string" },
     reason: { type: "string" },
@@ -426,6 +432,8 @@ async function dispatch(name: string, a: Args, ctx: ToolContext): Promise<string
       }, reason);
       return `Deleted ${item.ref}`;
     }
+    case "add_topic":
+      return addTopic(AGENT, str(a, "text", true)!, { runId: ctx.runId, sourceIds: await sourceIds(a, ctx) }).then(() => "Added to the list for the next officer meeting", (e) => { throw e instanceof Problem ? new ToolError(e.message) : e; });
     case "draft_reply":
       return draftReply(a, ctx);
     default:

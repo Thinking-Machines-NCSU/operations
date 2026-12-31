@@ -18,6 +18,9 @@ import { briefMessages, trimBrief } from "./brief";
 import { CLUB_HANDBOOK } from "./handbook";
 import { chat, llmConfig, UnknownCostError, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { lookup, ownedBy, wellFormed } from "./lookup";
+import { draftName, draftSummaries } from "../drafts/store";
+import type { DraftSummary } from "../drafts/view";
+import { openTopics } from "../meetings/topics";
 import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
 import { nameLinks } from "./trail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, SEARCH_WITH_OPTIONS, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
@@ -148,7 +151,7 @@ function formatMessage(ref: string, c: Capture, text = c.text) {
   return `${ref} ${c.context ?? ""} ${c.author ?? "?"} (${when}): ${quoteMail(c, text)}`;
 }
 
-function formatItem(i: ClubItem, by?: string) {
+function formatItem(i: ClubItem, by?: string, draft?: DraftSummary) {
   const bits = [
     i.role && `role ${i.role}`,
     i.assignee && `assignee ${i.assignee}`,
@@ -156,6 +159,7 @@ function formatItem(i: ClubItem, by?: string) {
     i.startTime && `${i.startTime}${i.endTime ? `-${i.endTime}` : ""}`,
     i.location && `at ${i.location}`,
     i.kind === "event" && (i.calendar === "members" ? "public, on the members' calendar" : i.calendar ? "on the officers' calendar" : "not on a Google calendar"),
+    draft && `${draftName(draft.kind)} ${draft.status === "draft" ? "drafted, waiting for an officer" : draft.status === "failed" || draft.status === "unknown" ? "needs an officer to check it" : "on its way"}`,
     i.done ? `DONE${by ? ` by ${by}, an officer` : ""}` : by && `kept ${i.kind === "task" ? "open " : ""}by ${by}, an officer`,
   ].filter(Boolean);
   return `${i.ref} [${i.kind}] ${i.title}${bits.length ? ` (${bits.join(", ")})` : ""}${i.notes ? ` | notes: ${i.notes.replace(/\n/g, " ")}` : ""}`;
@@ -218,13 +222,14 @@ async function snapshot(runId: string | null, today: string, refOf?: Map<string,
     .where(and(ownedBy(runId), or(isNotNull(clubItems.deletedById), inArray(clubItems.id, db.select({ id: calendarEvents.itemId }).from(calendarEvents).where(eq(calendarEvents.deletedInGoogle, true)))), gte(clubItems.deletedAt, easternMidnight(addDays(today, -REJECTED_DAYS)))))
     .orderBy(desc(clubItems.deletedAt))
     .limit(MAX_REJECTED);
-  const by = await settledByOfficers(shown);
+  const [by, drafts, topics] = await Promise.all([settledByOfficers(shown), draftSummaries(shown.filter((i) => i.kind === "task").map((i) => i.id), runId), openTopics(runId)]);
   return [
     shown.map((i) => {
       const from = i.sourceIds.map((id) => refOf?.get(id)).filter(Boolean);
-      return formatItem(i, by.get(i.id)) + (from.length ? ` | from ${from.join(", ")}` : "");
+      return formatItem(i, by.get(i.id), drafts[i.id]) + (from.length ? ` | from ${from.join(", ")}` : "");
     }).join("\n") || "(none yet)",
     memories.length > MAX_MEMORIES && `(${memories.length - MAX_MEMORIES} older memories not shown; search finds them)`,
+    topics.length && `\nOn the list for the next officer meeting:\n${topics.map((t) => `- ${t.text}`).join("\n")}`,
     rejected.length && `\nDeleted by officers:\n${rejected.map((i) => `- [${i.kind}] ${i.title}`).join("\n")}`,
   ].filter(Boolean).join("\n");
 }

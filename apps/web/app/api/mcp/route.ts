@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   }
   if (!checked.session && checked.reason === "not_officer") return Response.json({ error: "That account isn't an officer." }, { status: 403, headers: { "cache-control": "no-store" } });
   // Someone due for their weekly sign-in stays connected, but every tool asks them to sign in first.
-  const server = createClubServer(checked.session);
+  const server = createClubServer(checked.session, { sends: true });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   const response = await transport.handleRequest(request);

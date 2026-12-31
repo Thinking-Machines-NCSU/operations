@@ -92,7 +92,7 @@ export type ActivityEntry = {
   /** The item as it is now. `gone` means it's deleted, so it can't be opened. */
   item: { id: string; kind: ClubItem["kind"]; title: string; role: ClubRole | null; gone: boolean } | null;
   /** The reply, and what became of it since: an approved one can still fail to send. */
-  reply: { id: string; subject: string; status: ReplyDraft["status"] } | null;
+  reply: { id: string; /** For a post, its task's title. */ subject: string; status: ReplyDraft["status"]; kind: ReplyDraft["kind"]; /** The task it's on. */ itemId: string | null } | null;
 };
 
 const MAX_ENTRIES = 100;
@@ -106,7 +106,7 @@ export async function recentActivity({ before, itemId, about, limit = 30 }: { be
     .leftJoin(replyDrafts, eq(replyDrafts.id, clubActivity.replyId))
     .leftJoin(officers, eq(officers.id, clubActivity.officerId))
     .where(and(
-      isNull(clubItems.runId), isNull(replyDrafts.runId), itemId ? eq(clubActivity.itemId, itemId) : undefined, about,
+      isNull(clubItems.runId), isNull(replyDrafts.runId), itemId ? or(eq(clubActivity.itemId, itemId), eq(replyDrafts.itemId, itemId)) : undefined, about,
       before && or(lt(clubActivity.at, before.at), and(eq(clubActivity.at, before.at), lt(clubActivity.id, before.id))),
     ))
     .orderBy(desc(clubActivity.at), desc(clubActivity.id))
@@ -115,6 +115,6 @@ export async function recentActivity({ before, itemId, about, limit = 30 }: { be
     id: entry.id, at: entry.at, action: entry.action, detail: entry.detail,
     actor: entry.actor === "officer" ? { kind: "officer", id: officer?.id ?? null, name: officer?.name ?? "A former officer", avatarUrl: officer?.avatarUrl ?? null, via: entry.via } : { kind: entry.actor },
     item: item && { id: item.id, kind: item.kind, title: item.title, role: item.role, gone: Boolean(item.deletedAt) },
-    reply: reply && { id: reply.id, subject: reply.subject, status: reply.status },
+    reply: reply && { id: reply.id, subject: reply.subject, status: reply.status, kind: reply.kind, itemId: reply.itemId },
   }));
 }

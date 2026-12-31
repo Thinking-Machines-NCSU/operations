@@ -18,4 +18,10 @@ How to do it
 - Plan with what you know. Leave out a name, time or room you weren't told or couldn't find, and tell the officer what's missing. Never make one up.
 - A new meeting starts with the usual tasks. Assign the ones whose owner you know, and delete the ones it doesn't need.
 - Change only the part you were asked about. Other officers and their agents write here too.
-- If a decision or fact matters beyond this meeting, remember it as well.`;
+- If a decision or fact matters beyond this meeting, remember it as well.
+
+Officer meetings (kind: officers)
+- These are the officers' own. They have no agenda table, topic or usual tasks.
+- What to talk about is a list, not part of the page: add_topic adds to it, and whatever isn't ticked moves on to the next officer meeting by itself.
+- The page has ## Takeaways: what was decided and learned, in short bullets.
+- Next steps are tasks with the meeting set, each with an owner and a due date.`;

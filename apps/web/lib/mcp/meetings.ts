@@ -5,15 +5,35 @@ import { getDb } from "../db";
 import { MEETING_GUIDE } from "../meetings/guide";
 import { meetingText, notReady, sameHeading, sectionsOf, versionOf } from "../meetings/plan";
 import { addMeeting, changeBody, findMeeting, listMeetings, meetingTasks, nextMeeting, saveDetails, type MeetingRow, type NewMeeting } from "../meetings/store";
+import { describeDraft, draftSummaries } from "../drafts/store";
+import { addTopic, openTopics, tickTopic, topicsFor } from "../meetings/topics";
 import { appUrl } from "../origin";
 import type { AgentSession } from "./auth";
 import { describeItem, ToolError, today, withWeekday } from "./read";
-import { actor, saveWords, type Basis } from "./write";
+import { actor, noSecrets, saveWords, type Basis } from "./write";
 
 // Meetings for officers' agents. They read one as text, page included, and change one section at a time.
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
-const page = async ({ event, meeting }: MeetingRow) => `${meetingText(event, meeting, (await meetingTasks([meeting.id]))(meeting.id), today())}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
+async function page(row: MeetingRow) {
+  const { event, meeting } = row, tasks = (await meetingTasks([meeting.id]))(meeting.id);
+  const [drafts, topics] = await Promise.all([draftSummaries(tasks.map((t) => t.id)), topicsFor(row)]);
+  const talk = meeting.kind === "officers" ? `To talk about:\n${topics.map((t) => `- [${t.done ? "x" : " "}] ${t.text} (${t.by}${t.via ? ` + ${t.via}` : ""}${t.from ? `, carried over from ${withWeekday(t.from)}` : ""}; id ${t.id})`).join("\n") || "(nothing yet)"}` : undefined;
+  return `${meetingText(event, meeting, tasks.map((t) => ({ ...t, draft: drafts[t.id] && describeDraft(drafts[t.id]!) })), today(), talk)}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
+}
+
+/** What's on the list for the next officer meeting. */
+export const topicLines = async () => (await openTopics()).map((t) => `- ${t.text} (${t.by}${t.via ? ` + ${t.via}` : ""})`).join("\n");
+
+export async function newTopic(s: AgentSession, text: string, basis: Basis) {
+  noSecrets(basis.said);
+  await addTopic(actor(s), text, {}, (tx) => saveWords(tx, s, basis.said));
+  return `Added to the list for the next officer meeting. It now has:\n${await topicLines()}`;
+}
+export async function tick(ref: string, topic: string, done: boolean) {
+  await tickTopic(ref, topic, done);
+  return `Saved.\n\n${await readMeeting(ref)}`;
+}
 
 async function must(ref: string) {
   const row = await findMeeting(ref);
@@ -25,7 +45,7 @@ export async function meetingList(o: { from?: string; to?: string }) {
   const rows = await listMeetings(o), tasksOf = await meetingTasks(rows.map((r) => r.meeting.id)), day = today();
   return rows.map(({ event, meeting }) => {
     const missing = notReady(event, meeting, tasksOf(meeting.id), day);
-    return `${event.ref} ${event.date ? withWeekday(event.date) : "no date"}: ${meeting.topic ?? event.title}${meeting.lead ? ` (${meeting.lead})` : ""}${missing.length ? `\n  Not ready: ${missing.join("; ")}` : ""}`;
+    return `${event.ref} ${event.date ? withWeekday(event.date) : "no date"}: ${meeting.kind === "officers" ? "[officers] " : ""}${meeting.topic ?? event.title}${meeting.lead ? ` (${meeting.lead})` : ""}${missing.length ? `\n  Not ready: ${missing.join("; ")}` : ""}`;
   }).join("\n") || "No meetings planned here. The club docs may have a schedule: search for it.";
 }
 
@@ -40,7 +60,7 @@ export async function nextMeetingLine() {
   const next = await nextMeeting(today(), clock());
   if (!next) return null;
   const missing = notReady(next.event, next.meeting, (await meetingTasks([next.meeting.id]))(next.meeting.id), today());
-  return `${describeItem(next.event)}${missing.length ? `\nNot ready: ${missing.join("; ")}` : "\nEverything's ready."}\nread_meeting shows its tasks and page.`;
+  return `${describeItem(next.event)}${missing.length ? `\nNot ready: ${missing.join("; ")}` : next.meeting.kind === "officers" ? "\nIt's an officer meeting." : "\nEverything's ready."}\nread_meeting shows its tasks and page.`;
 }
 
 export async function planMeeting(s: AgentSession, m: Omit<NewMeeting, "calendar" | "today" | "eventRef">, event: string | undefined, basis: Basis) {

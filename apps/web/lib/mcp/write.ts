@@ -15,7 +15,7 @@ type Fields = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "
 export type Basis = { said: string; based_on?: string[] };
 
 /** Club logins are never saved, even when an officer asks. */
-function noSecrets(...texts: (string | null | undefined)[]) {
+export function noSecrets(...texts: (string | null | undefined)[]) {
   if (texts.some((t) => t && removeSecrets(t) !== t)) throw new ToolError("Not saved: that looks like it has a password, code, key or sign-in link in it. Those don't belong here. Leave that part out and try again.");
 }
 

@@ -1,6 +1,6 @@
 # Connecting your own agent
 
-Officers can connect Claude, ChatGPT or another agent that supports MCP with sign-in. It can read the club's Drive, messages, emails, tasks and calendar, and plan meetings, and add or change tasks, events and memories. Its changes show up in the Timeline as "Zach + Claude". It can't send email or publish to members.
+Officers can connect Claude, ChatGPT or another agent that supports MCP with sign-in. It can read the club's Drive, messages, emails, tasks and calendar, and plan meetings, and add or change tasks, events and memories. Its changes show up in the Timeline as "Zach + Claude". It can write drafts, and send an email reply when the officer tells it to. It can't publish to members.
 
 **Address:** `https://www.thinkingmachinesncsu.org/ops/api/mcp`
 
@@ -29,6 +29,17 @@ A meeting is a calendar event plus a row in `meetings`: its topic, who leads it,
 - `/api/meetings`: what the page in the app uses. `lib/meetings/view.ts` has the shapes.
 - `components/meeting`: the page officers edit. `markdown.ts` turns it into a document and back, and leaves every block nobody touched exactly as it was written. It opens for any event with a page, from Home, Calendar or `/meetings`. `/meetings/<ref>` opens it too.
 - `/meetings/import`: brings the club doc's schedule and weekly plans in, for an admin to check first. After that the app has the real copy.
+
+Officers' own meetings (`kind: officers`) have a list of things to talk about instead of an agenda (`lib/meetings/topics.ts`). An open topic belongs to no meeting, so it moves on by itself until someone ticks it.
+
+## Drafts
+
+An email reply, Discord post or Instagram caption is a row in `reply_drafts` on the task it's for. A task has at most one open draft.
+
+- `lib/drafts/store.ts`: every change, from the app or an agent. Saving and sending need the version that was shown, which covers the text and who it goes to. When a reply has really been sent, its task is done.
+- `lib/gmail/replies.ts`: the Gmail script's side. An approval lapses after an hour, a reply is handed out once, and one that may have been sent is never tried again.
+- `send_draft` is only for agents officers connect themselves (`sends` in `createClubServer`). The app's chat and the club's agent read strangers' email with a model of our own, so they can only write drafts.
+- The Discord bot can only read, so officers post those themselves and mark them posted.
 
 ## Vector search and comparing runs
 

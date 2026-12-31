@@ -12,7 +12,9 @@ import { GITHUB_CHANNEL, isUnknownOnGitHub } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { removeSecrets } from "../private";
 import { captureWithContext } from "../sources";
-import { nextMeetingLine, searchMeetings } from "./meetings";
+import { draftNote, draftText } from "./drafts";
+import { nextMeetingLine, searchMeetings, topicLines } from "./meetings";
+import { draftName, draftSummaries } from "../drafts/store";
 
 // What an officer's agent can read. Everything is the club's own (run_id null) and comes back as plain text.
 // Ids: items keep their short ref (t3, e2, f4); messages are msg_<id>; docs are Google's file id, with #<n> for one part.
@@ -62,16 +64,18 @@ const TYPES: Record<string, string> = {
   "application/vnd.google-apps.form": "Form", "application/pdf": "PDF",
 };
 
+/** Approving isn't sending: the Gmail script still has to pick it up. */
+const DID: Partial<Record<ActivityEntry["action"], string>> = { drafted_reply: "wrote", sent_reply: "approved sending", put_in_gmail: "approved putting in Gmail", took_back_reply: "took back", discarded_reply: "discarded", posted_draft: "said they posted" };
 export function describeActivity(e: ActivityEntry) {
   const who = e.actor.kind === "agent" ? "The club's agent" : e.actor.kind === "google" ? "Someone in Google Calendar" : `${e.actor.name}${e.actor.via ? ` + ${e.actor.via}` : ""}`;
-  const what = e.item ? `the ${e.item.kind} “${oneLine(e.item.title)}”${e.item.gone ? " (deleted since)" : ""}` : e.reply ? `the reply “${oneLine(e.reply.subject)}”` : "something that's gone";
-  return `${when(e.at)}: ${who} ${e.action.replaceAll("_", " ")} ${what}${e.detail ? ` (${e.detail})` : ""}`;
+  const what = e.item ? `the ${e.item.kind} “${oneLine(e.item.title)}”${e.item.gone ? " (deleted since)" : ""}` : e.reply ? `the ${draftName(e.reply.kind)} “${oneLine(e.reply.subject)}”` : "something that's gone";
+  return `${when(e.at)}: ${who} ${DID[e.action] ?? e.action} ${what}${e.detail ? ` (${e.detail})` : ""}`;
 }
 
 export async function overview() {
   const db = getDb(), day = today();
   const own = and(isNull(clubItems.runId), isNull(clubItems.deletedAt));
-  const [team, [brief], items, files, [heard], meeting] = await Promise.all([
+  const [team, [brief], items, files, [heard], meeting, topics] = await Promise.all([
     db.select().from(officers).where(eq(officers.active, true)).orderBy(asc(officers.name)),
     db.select().from(clubBriefs).where(isNull(clubBriefs.runId)).orderBy(desc(clubBriefs.day)).limit(1),
     db.select().from(clubItems).where(and(own, eq(clubItems.done, false), or(eq(clubItems.kind, "task"), and(eq(clubItems.kind, "event"), gte(clubItems.date, day)))))
@@ -79,14 +83,17 @@ export async function overview() {
     db.select().from(driveFiles).where(visibleFiles(new Date())).orderBy(desc(driveFiles.modifiedTime)).limit(12),
     db.select({ at: max(captures.postedAt) }).from(captures).where(inArray(captures.channelId, Object.keys(CLUB_CHANNELS))),
     nextMeetingLine(),
+    topicLines(),
   ]);
-  const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map(describeItem).join("\n") || "(none)";
+  const drafts = await draftSummaries(items.map((i) => i.id));
+  const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map((i) => describeItem(i) + draftNote(drafts[i.id])).join("\n") || "(none)";
   return [
     `Today is ${withWeekday(day)} (Eastern time).`,
     `# Officers\n${team.map((o) => `${o.name}${o.roles.length ? ` (${o.roles.join(", ")})` : ""}`).join("\n")}`,
     // Its source refs only mean something to the club's own agent.
     brief && `# What the club is working on (written ${brief.day} by the club's agent)\n${brief.text.replace(/\[[^\]\n]*\]/g, (m) => m.replace(/\b[dmtef]\d+\b,?\s*/g, "")).replace(/ ?\[\s*\]/g, "")}`,
     meeting && `# Next meeting\n${meeting}`,
+    topics && `# To talk about at the next officer meeting\n${topics}`,
     `# Open tasks\n${of("task")}`,
     `# Coming up\n${of("event")}`,
     `# Most recently changed in Drive\n${files.map(describeFile).join("\n") || "(none)"}`,
@@ -134,9 +141,10 @@ async function readItem(ref: string) {
     item.meetingId ? getDb().select({ ref: clubItems.ref, title: clubItems.title }).from(meetings).innerJoin(clubItems, eq(clubItems.id, meetings.itemId)).where(eq(meetings.id, item.meetingId))
       : getDb().select({ ref: sql<null>`null`, title: sql<string>`''` }).from(meetings).where(eq(meetings.itemId, item.id)),
   ]);
-  const outside = await outsideIds(sources);
+  const [outside, draft] = await Promise.all([outsideIds(sources), item.kind === "task" ? draftText(item) : null]);
   return lines([
     describeItem(item), meeting && (meeting.ref ? `For the meeting ${meeting.ref} “${oneLine(meeting.title)}”` : "It has a plan: read_meeting shows it."), item.notes && `Notes: ${item.notes}`,
+    draft && `\n${draft}`,
     history.length > 0 && `\nWho did what, newest first:\n${history.map(describeActivity).join("\n")}`,
     sources.length > 0 && `\nWhere it came from:\n${sources.filter((c) => !fromForm(c)).map((c) => describeMessage(c, outside)).join("\n")}`,
   ]);
@@ -269,7 +277,8 @@ export async function listItems(o: { kind: ClubItem["kind"]; status: "open" | "d
     o.from ? gte(clubItems.date, o.from) : undefined, o.to ? lte(clubItems.date, o.to) : undefined,
   )).orderBy(...(o.kind === "memory" ? [desc(clubItems.createdAt)] : [sql`${clubItems.date} asc nulls last`, asc(clubItems.startTime)])).limit(201);
   if (!rows.length) return "None.";
-  return lines([...rows.slice(0, 200).map(describeItem), rows.length > 200 && "There are more. Narrow it down."]);
+  const drafts = await draftSummaries(rows.map((r) => r.id));
+  return lines([...rows.slice(0, 200).map((i) => describeItem(i) + draftNote(drafts[i.id])), rows.length > 200 && "There are more. Narrow it down."]);
 }
 
 export async function activity(limit: number) {

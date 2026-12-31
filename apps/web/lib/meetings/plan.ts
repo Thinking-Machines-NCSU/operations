@@ -1,4 +1,4 @@
-import type { ClubItem, ClubRole, Meeting } from "@operations/core";
+import type { ClubItem, ClubRole, Meeting, MeetingKind } from "@operations/core";
 import { createHash } from "node:crypto";
 import { parseAgenda, type AgendaItem } from "../drive/agenda";
 import { cells, plain } from "../drive/text";
@@ -7,7 +7,7 @@ import { cells, plain } from "../drive/text";
 
 export type MeetingEvent = Pick<ClubItem, "ref" | "title" | "date" | "startTime" | "endTime" | "location">;
 export type MeetingTask = Pick<ClubItem, "ref" | "title" | "assignee" | "role" | "date" | "done">;
-type Plan = Pick<Meeting, "topic" | "lead" | "body">;
+type Plan = Pick<Meeting, "topic" | "lead" | "body"> & { kind?: MeetingKind };
 
 /** Changes when the page does, so a save can tell that someone else got there first. */
 export const versionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 10);
@@ -23,6 +23,9 @@ export const STARTER = `## Agenda
 
 ## Notes
 `;
+
+/** Officers' meetings have a list of things to talk about instead of an agenda. */
+export const OFFICER_STARTER = "## Takeaways\n";
 
 // --- Sections -------------------------------------------------------------------------------------
 
@@ -99,7 +102,7 @@ export const usualTasks = (date: string, today: string) => USUAL_TASKS.map(({ ti
 
 /** What still has to happen, in plain words. A meeting that's over has nothing left to get ready. */
 export function notReady(event: MeetingEvent, plan: Plan, tasks: MeetingTask[], today: string): string[] {
-  if (!event.date || event.date < today) return [];
+  if (plan.kind === "officers" || !event.date || event.date < today) return [];
   const open = tasks.filter((t) => !t.done), late = open.filter((t) => t.date && t.date < today), nobody = open.filter((t) => !t.assignee && !late.includes(t));
   const list = (some: MeetingTask[]) => (some.length > 3 ? `${some.length} tasks` : some.map((t) => t.title).join(", "));
   return [
@@ -119,12 +122,13 @@ export function notReady(event: MeetingEvent, plan: Plan, tasks: MeetingTask[], 
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 
 /** The whole meeting as text: what the app knows about it, then the page as it's written. */
-export function meetingText(event: MeetingEvent, plan: Plan & Pick<Meeting, "docUrl">, tasks: MeetingTask[], today: string) {
+export function meetingText(event: MeetingEvent, plan: Plan & Pick<Meeting, "docUrl">, tasks: (MeetingTask & { /** Like "email reply, waiting to be sent". */ draft?: string })[], today: string, topics?: string) {
   const time = event.startTime ? `${event.startTime}${event.endTime ? `-${event.endTime}` : ""}` : "time not set";
   const missing = notReady(event, plan, tasks, today), parts = sectionsOf(plan.body);
   return [
-    [`${event.ref} ${plan.topic ?? event.title}`, `Name on the calendar: ${event.title}`, `When: ${event.date ? `${weekday(event.date)} ${event.date}` : "date not set"}, ${time}`, `Where: ${event.location ?? "not set"}`, `Lead: ${plan.lead ?? "not set"}`, plan.docUrl && `Brought in from: ${plan.docUrl}`].filter(Boolean).join("\n"),
-    `Tasks:\n${tasks.map((t) => `- [${t.done ? "x" : " "}] ${t.ref} ${t.title} (${t.assignee ?? "nobody yet"})${t.date ? `, due ${weekday(t.date)} ${t.date}` : ""}`).join("\n") || "(none)"}`,
+    [`${event.ref} ${plan.topic ?? event.title}`, plan.kind === "officers" && "An officer meeting", `Name on the calendar: ${event.title}`, `When: ${event.date ? `${weekday(event.date)} ${event.date}` : "date not set"}, ${time}`, `Where: ${event.location ?? "not set"}`, `Lead: ${plan.lead ?? "not set"}`, plan.docUrl && `Brought in from: ${plan.docUrl}`].filter(Boolean).join("\n"),
+    topics,
+    `${plan.kind === "officers" ? "Next steps, as tasks" : "Tasks"}:\n${tasks.map((t) => `- [${t.done ? "x" : " "}] ${t.ref} ${t.title} (${t.assignee ?? "nobody yet"})${t.date ? `, due ${weekday(t.date)} ${t.date}` : ""}${t.draft ? ` [${t.draft}]` : ""}`).join("\n") || "(none)"}`,
     missing.length > 0 && `Not ready:\n${missing.map((m) => `- ${m}`).join("\n")}`,
     `Versions, for changing it: whole page ${versionOf(plan.body)}${parts.filter((s) => s.heading).map((s) => `; “${s.heading}” ${versionOf(s.text)}`).join("")}`,
     `----- The page -----\n${plan.body || "(empty)"}\n----- End of the page -----`,

@@ -341,6 +341,9 @@ export const clubItems = pgTable(
   (t) => [unique("club_items_run_ref_uq").on(t.runId, t.ref).nullsNotDistinct(), index("club_items_meeting_idx").on(t.meetingId)],
 ).enableRLS();
 
+/** members: the club's weekly meetings. officers: the officers' own, with a list of things to talk about. */
+export const MEETING_KINDS = ["members", "officers"] as const;
+export type MeetingKind = (typeof MEETING_KINDS)[number];
 export type MeetingPart = "details" | "body";
 export type MeetingDetails = { topic: string | null; lead: string | null };
 
@@ -348,6 +351,7 @@ export type MeetingDetails = { topic: string | null; lead: string | null };
 export const meetings = pgTable("meetings", {
   id: uuid("id").primaryKey().defaultRandom(),
   itemId: uuid("item_id").notNull().unique().references((): AnyPgColumn => clubItems.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<MeetingKind>().notNull().default("members"),
   topic: text("topic"),
   /** Who's leading it, as people write it: "Zach and Owen". */
   lead: text("lead"),
@@ -356,7 +360,32 @@ export const meetings = pgTable("meetings", {
   /** The club doc it was brought in from. */
   docUrl: text("doc_url"),
   ...timestamps,
-}).enableRLS();
+}, (t) => [check("meetings_kind_ck", sql`${t.kind} in ('members', 'officers')`)]).enableRLS();
+
+/** Things for officers to talk about. An open one belongs to no meeting, so it's on the next one until someone ticks it. */
+export const meetingTopics = pgTable(
+  "meeting_topics",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The test run it belongs to; null for the club's own. */
+    runId: uuid("run_id").references((): AnyPgColumn => testRuns.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    /** Who added it: an officer, or the club's agent. */
+    actor: text("actor").$type<"agent" | "officer">().notNull(),
+    officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
+    /** The officer's own agent, like "Claude", when it added this for them. */
+    via: text("via"),
+    /** The messages it came from. */
+    sourceIds: uuid("source_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** The meeting where it was talked about. */
+    meetingId: uuid("meeting_id").references(() => meetings.id, { onDelete: "set null" }),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("meeting_topics_meeting_idx").on(t.meetingId)],
+).enableRLS();
+export type MeetingTopic = typeof meetingTopics.$inferSelect;
 
 /** Every change to a meeting's plan, with how that part was before, so any of them can be put back. */
 export const meetingEdits = pgTable(
@@ -526,20 +555,29 @@ export const REPLY_STATUSES = ["draft", "approved", "sending", "sent", "drafted"
 export const replyStatus = pgEnum("reply_status", REPLY_STATUSES);
 
 /** Who clicked what on a reply, and when. */
-export type ReplyClick = { at: string; officerId: string; name: string; did: "send" | "draft" | "cancel" | "discard" | "mark_done" | "mark_not_done" };
+export type ReplyClick = { at: string; officerId: string; name: string; did: "send" | "draft" | "cancel" | "discard" | "mark_done" | "mark_not_done" | "posted"; /** Their own agent, if it did this for them. */ via?: string | null };
 
-/** Replies the agent wrote, waiting for an officer. */
+export const DRAFT_KINDS = ["email", "discord", "instagram"] as const;
+export type DraftKind = (typeof DRAFT_KINDS)[number];
+/** Still waiting for someone or something. A task has at most one of these. */
+export const OPEN_REPLY = ["draft", "approved", "sending", "failed", "unknown"] as const satisfies readonly (typeof REPLY_STATUSES)[number][];
+
+/** What's written for a task and still has to go out: an email reply, a Discord post or an Instagram caption. */
 export const replyDrafts = pgTable(
   "reply_drafts",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     /** The test run it belongs to; null for a real one. */
     runId: uuid("run_id").references(() => testRuns.id, { onDelete: "cascade" }),
+    /** The task it belongs to. Null only for replies handled before drafts lived on tasks. */
+    itemId: uuid("item_id").references(() => clubItems.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<DraftKind>().notNull().default("email"),
+    /** Where a Discord post goes, like "announcements". */
+    channel: text("channel"),
     /** The email it answers. */
-    captureId: uuid("capture_id")
-      .notNull()
-      .references(() => captures.id, { onDelete: "cascade" }),
-    threadId: text("thread_id").notNull(),
+    captureId: uuid("capture_id").references(() => captures.id, { onDelete: "cascade" }),
+    threadId: text("thread_id"),
+    /** For a post, the task's title when it was started. */
     subject: text("subject").notNull(),
     to: text("to").array().notNull(),
     /** Everyone else on the email. Copied only if the officer ticks the box. */
@@ -555,9 +593,16 @@ export const replyDrafts = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     error: text("error"),
     createdInBatch: text("created_in_batch"),
+    /** Who last wrote in it. Null while it's as the club's agent left it. */
+    editedById: uuid("edited_by_id").references(() => officers.id, { onDelete: "set null" }),
+    editedVia: text("edited_via"),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
+    index("reply_drafts_item_idx").on(t.itemId),
+    uniqueIndex("reply_drafts_open_uq").on(t.itemId).where(sql`${t.status} in ('draft', 'approved', 'sending', 'failed', 'unknown')`),
+    check("reply_drafts_kind_ck", sql`${t.kind} in ('discord', 'instagram') or (${t.kind} = 'email' and ${t.captureId} is not null and ${t.threadId} is not null)`),
     index("reply_drafts_status_idx").on(t.status, t.updatedAt),
     index("reply_drafts_thread_idx").on(t.threadId),
     // A test run's reply can never be approved, so it can never reach Gmail.
@@ -576,7 +621,7 @@ export const syncState = pgTable("sync_state", {
 
 export const ACTIVITY_ACTIONS = [
   "created", "changed", "done", "reopened", "deleted", "restored", "published",
-  "drafted_reply", "sent_reply", "put_in_gmail", "took_back_reply", "discarded_reply",
+  "drafted_reply", "sent_reply", "put_in_gmail", "took_back_reply", "discarded_reply", "posted_draft",
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
