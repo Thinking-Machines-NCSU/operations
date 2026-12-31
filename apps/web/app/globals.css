@@ -98,6 +98,9 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
 .account .menu-card > div { padding: 6px 10px; }
 .account .menu-card a, .account .menu-card button { display: block; box-sizing: border-box; width: 100%; padding: 10px; border: 0; border-radius: 10px; text-align: left; color: var(--text); text-decoration: none; }
 .account .menu-card a:hover { background: var(--raised); }
+.view-as { display: flex; white-space: nowrap; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 10px; }
+.view-as select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text); font: inherit; }
+.view-as-chip { min-height: 40px; padding: 0 12px; border: 1px dashed var(--accent); border-radius: 12px; background: none; color: var(--accent); font-size: 15px; white-space: nowrap; }
 
 /* What's left to pay for the agent: a card on Home, and in the bar everywhere else. */
 .balance { display: grid; gap: 10px; padding: 16px; border-radius: 16px; background: var(--surface); }
@@ -124,6 +127,8 @@ textarea { font: inherit; color: inherit; width: 100%; background: var(--bg); bo
   .site-header-row { grid-template-columns: 1fr auto; padding: 8px 16px 0; }
   /* Lined up with the edge of the page, past the initial. */
   .balance-menu .menu-card { right: -50px; }
+  /* No room for both. */
+  .header-end:has(.view-as-chip) .balance-menu { display: none; }
   .main-nav { grid-row: 2; grid-column: 1 / -1; gap: clamp(14px, 6cqw, 26px); }
 }
 
