@@ -36,10 +36,12 @@ const calendar = {
   description: "Which Google calendar shows it. members: general meetings on the club's schedule; anyone can see the title, time and place. officers (default): everything else.",
 };
 
+const NEW_NOTES = "Replaces the notes it has now, so keep what's still useful and add to it.";
+
 export const TOOL_DEFS: ToolDef[] = [
   fn("create_task", "Add a task someone in the club needs to do.", {
     title: { type: "string", description: "Short imperative title, e.g. \"Book room for Thursday's meeting\"." },
-    notes: { type: "string", description: "Useful detail: links, constraints, who asked." },
+    notes: { type: "string", description: "What whoever does it needs to know: links, the answer if there is one, constraints, who asked and why." },
     role,
     assignee: { type: "string", description: "Person's name if a specific officer owns it." },
     due_date: date,
@@ -48,7 +50,7 @@ export const TOOL_DEFS: ToolDef[] = [
   fn("update_task", "Change an existing task: new details, new owner or date, or mark it done.", {
     ref: { type: "string", description: "Task ref, e.g. t3." },
     title: { type: "string" },
-    notes: { type: "string" },
+    notes: { type: "string", description: NEW_NOTES },
     role,
     assignee: { type: "string" },
     due_date: date,
@@ -63,7 +65,7 @@ export const TOOL_DEFS: ToolDef[] = [
     location: { type: "string" },
     calendar,
     role: eventRole,
-    notes: { type: "string" },
+    notes: { type: "string", description: "What people need to know about it: links, who it's for, what to bring." },
     sources,
   }, ["title", "date", "sources"]),
   fn("update_event", "Change an existing event's details.", {
@@ -75,7 +77,7 @@ export const TOOL_DEFS: ToolDef[] = [
     location: { type: "string" },
     calendar,
     role: eventRole,
-    notes: { type: "string" },
+    notes: { type: "string", description: NEW_NOTES },
     sources,
   }, ["ref", "sources"]),
   fn("remember", "Save one lasting fact about the club that isn't a task or event (a decision, a contact, how something works).", {

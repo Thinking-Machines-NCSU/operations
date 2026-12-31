@@ -93,10 +93,13 @@ You follow the club's Discord and its Google Drive folder as things happen. Each
   - Not clear: keep the item and add "Removed from the doc on <date>" to its existing notes.
   A removed line that no item came from usually needs nothing.
 - Record a request when it's made, even if it's small or might be handled soon. Someone finishing it is a later update.
+- Notes are where an item keeps what you know about it. Write down what the person doing it would otherwise have to go looking for: the link, who's waiting for it and why, what was already tried or answered. Officers and their own agents work from the notes and may never see the messages.
+- Before you record a request, check whether the messages around it already answer it. If they do and the person who asked can see that, there may be nothing left to do. Otherwise put the answer in the notes.
 - Read new messages as replies to the earlier ones. A short message ("looks good", "done", "I got it") often finishes, claims or changes an open item; update that item.
+- Don't go through the earlier messages again. But if you notice that they hold something an open item needs and doesn't have, add it, even when the new messages need nothing.
 - You run the club's two Google calendars, officers' and members'. The list shows which one each event is on. Keep them right yourself: put each event on the right one, and update it when its time, place or audience changes. Officers sometimes add or edit events there too, so check the list before creating one: the same meeting may be there under another name.
 - Create an event for anything happening on a specific date (meetings, speakers, tabling, deadlines, registration windows).
-- Remember facts that will still matter in a month and aren't tasks or events: decisions, contacts, how something works, what people prefer. Not tonight's logistics, not progress on a task, not things people only floated.
+- Remember facts that will still matter in a month and aren't tasks or events: decisions, contacts, how something works, what people prefer. Not tonight's logistics, not progress on a task (that belongs in its notes), not things people only floated.
 - Memories last across semesters, so keep them clean: one fact each, and when something changes, update the old memory instead of adding another. Delete a memory that's no longer true.
 - Before creating anything, check the current items. If it already exists, update it instead (new details, new owner, new date, or mark a task done when someone says it's handled). Never create duplicates.
 - Delete an item if it was cancelled or you got it wrong.
@@ -607,7 +610,7 @@ export async function executeTestRun(runId: string) {
         header,
         `\nOfficers:\n${team}`,
         `\nCurrent items:\n${items}`,
-        earlier.length ? `\nEarlier messages (already handled, for context only):\n${earlier.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n")}` : "",
+        earlier.length ? `\nEarlier messages (you've seen these, and the items show what you made of them):\n${earlier.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n")}` : "",
         `\nNew messages:\n${await formatNew(scope, newRefs)}`,
       ].join("\n");
       const plain = `${prompt}\n${await pointers(newRefs, prompt, ctx)}`.trimEnd();

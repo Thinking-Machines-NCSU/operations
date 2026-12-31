@@ -57,7 +57,7 @@ const NOT_SENDING = "You can't send email. When a draft is ready, tell the offic
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => { const t = new Date(`${d}T00:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d); }, "not a real date").describe("YYYY-MM-DD, Eastern time");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe("HH:MM, 24-hour, Eastern time");
 const title = z.string().trim().min(1).max(300);
-const notes = z.string().trim().max(5000);
+const notes = z.string().trim().max(5000).describe("What whoever picks this up needs to know: links, the answer if there is one, who asked and why. When changing it, this replaces what's there.");
 const short = z.string().trim().min(1).max(200);
 const role = z.enum(CLUB_ROLES).describe("The officer role whose work it is. Leave out for whole-club events.");
 const basis = {
