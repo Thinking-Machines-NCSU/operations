@@ -124,7 +124,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         <section>
           {sections.map(([title, list]) => (list.length > 0 || title !== "Deleted") && (
             <div key={title} className="group">
-              <h2>{title} <span className="muted small">{list.length}{weeks.before.length > 0 && title !== "Deleted" && `, ${list.filter(added).length} new this week, shown first`}</span></h2>
+              <h2>{title} <span className="muted small">{list.length}{title !== "Deleted" && list.some(added) && `, ${list.filter(added).length} new this week, shown first`}</span></h2>
               {list.length === 0 ? <p className="muted small">Nothing yet.</p> : <ul className="items">{list.map((i) => <ClubItemRow key={i.id} item={i} sources={srcs(i)} />)}</ul>}
             </div>
           ))}
