@@ -9,6 +9,8 @@ Officers can connect Claude, ChatGPT or another agent that supports MCP with sig
 
 Once a week the agent asks you to sign in to the app again, which confirms you're still an officer.
 
+An officer can sign in with GitHub and Discord both. After signing in with one, they're asked once to connect the other (`/account`). If that one already had a profile, the two are merged into the older one (`apps/web/lib/accounts.ts`).
+
 ## Setup (once)
 
 In Supabase, Authentication → OAuth Server:

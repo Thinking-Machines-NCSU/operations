@@ -10,3 +10,8 @@ export const PUBLIC_HOSTS = ["www.thinkingmachinesncsu.org", "thinkingmachinesnc
 /** Remembers which agent someone was connecting while they sign in. */
 export const CONNECT_COOKIE = "ops_connecting";
 export const AUTHORIZATION_ID = /^[\w-]{1,100}$/;
+
+/** Set while a signed-in officer adds their other sign-in: "github" or "discord". */
+export const JOINING_COOKIE = "ops_joining";
+/** They said no to connecting the other one. */
+export const ASKED_COOKIE = "ops_asked_connect";
