@@ -28,7 +28,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
   if (data && "redirect_url" in data) redirect(data.redirect_url);
   if (!id || !data) {
     return (
-      <main className="login">
+      <main className="ask">
         <h1>Connect an agent</h1>
         <p className="muted">This request ran out or was already used. Start again from your agent.</p>
       </main>
@@ -36,7 +36,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
   }
   const name = agentName(data.client.name);
   return (
-    <main className="login">
+    <main className="ask">
       <h1>Connect {name}?</h1>
       <p>It can read the club&apos;s Drive, messages, emails, GitHub activity, meeting transcripts, tasks and calendar, and change tasks, events, drafts and notes as {officer.name} + {name}. It can also send an email reply when you tell it to.</p>
       <p>Access goes to <strong>{destination(data.redirect_uri)}</strong>. Only continue if you started this.</p>

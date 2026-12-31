@@ -20,7 +20,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const officer = await requireOfficer(), { error, asked } = await searchParams;
   const github = officer.githubUserId !== null, discord = officer.discordUserId !== null, missing = github ? (discord ? null : "Discord") : "GitHub";
   return (
-    <main className="login">
+    <main className="ask">
       <h1>{missing ? `Connect ${missing} too` : "Your account"}</h1>
       {error && MESSAGES[error] && <p className="error" role="alert">{MESSAGES[error]}</p>}
       {missing

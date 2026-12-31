@@ -32,6 +32,8 @@ header.top { display: flex; align-items: baseline; justify-content: space-betwee
 .login button strong { display: block; margin-bottom: 8px; font-size: 22px; font-weight: var(--w-heading); line-height: 1.25; }
 .login button .muted { display: block; font-size: 16px; line-height: 1.45; }
 @media (max-width: 480px) { .login button > span { padding: 16px; } .login button strong { font-size: 19px; } .login button .muted { font-size: 15px; } }
+/* One question, like connecting an agent or the other sign-in. */
+.ask { max-width: 360px; padding-top: 18vh; }
 .consent { display: flex; gap: 10px; }
 .error { color: var(--danger); }
 .small { font-size: 13px; }
