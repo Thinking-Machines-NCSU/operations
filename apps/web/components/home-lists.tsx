@@ -19,7 +19,6 @@ function isMine(task: Item, officer: Who) {
 
 type Row = { task: Item; mine: boolean };
 const roleName = (role: Item["role"]) => (role ? ROLE_LABELS[role] : "Anyone");
-const roleClass = (role: Item["role"]) => (role ? ` role-${role}` : "");
 
 function Due({ date, today }: { date: string | null; today: string }) {
   const { above, number, below } = date ? dayParts(date, today) : { above: "", number: "–", below: "" };
@@ -63,7 +62,7 @@ function ByRole({ rows, today }: { rows: Row[]; today: string }) {
     column.panels.push(
       // Narrow screens drop the columns, so the panels need their order.
       <section key={role} className={`task-panel${allMine ? " mine" : ""}`} style={{ order }}>
-        <h4 className={`task-role${roleClass(role)}`}><RoleIcon role={role} />{roleName(role)}{allMine && <span className="muted">Yours</span>}</h4>
+        <h4 className="task-role"><RoleIcon role={role} />{roleName(role)}{allMine && <span className="muted">Yours</span>}</h4>
         <TaskRows rows={own} today={today} about={({ task, mine }) => (allMine ? null : mine ? "Yours" : task.assignee)} />
       </section>,
     );
