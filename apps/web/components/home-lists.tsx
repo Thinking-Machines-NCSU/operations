@@ -95,7 +95,7 @@ export function Tasks({ officer, today }: { officer: Who; today: string }) {
               </div>
             </>
           )}
-          {later.length > 0 && <>{soon.length > 0 && <h3>Later, by role</h3>}<ByRole rows={later} today={today} /></>}
+          {later.length > 0 && <>{soon.length > 0 && <h3>Later</h3>}<ByRole rows={later} today={today} /></>}
         </div>
       )}
     </section>

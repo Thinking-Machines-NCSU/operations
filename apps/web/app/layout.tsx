@@ -10,7 +10,7 @@ const body = Figtree({ subsets: ["latin"], variable: "--font-body" });
 
 export const metadata: Metadata = {
   title: "Operations · Thinking Machines",
-  description: "Club tasks for Thinking Machines officers at NC State.",
+  description: "For Thinking Machines officers.",
   // Officer-only tool on the public club domain: keep it out of search results.
   robots: { index: false, follow: false },
 };
