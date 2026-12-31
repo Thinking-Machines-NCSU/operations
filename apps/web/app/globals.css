@@ -708,7 +708,21 @@ main.meetings { max-width: 1240px; padding: 20px 32px 80px; container: meetings 
 .mp-tasks .late { color: #e8202a; }
 .mp-tasks form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .mp-tasks form input { flex: 1 1 200px; }
+.mp-said { margin-top: 36px; padding-top: 4px; border-top: 1px solid var(--line); }
+.mp-said > section + section { margin-top: 28px; }
+.mp-said-about { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; font-size: 15px; }
+.mp-live { color: var(--accent); }
+.mp-live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.mp-said ol { list-style: none; margin: 0 0 12px; padding: 0; }
+.mp-said li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 8px; padding: 9px 0; line-height: 1.5; }
+.mp-said li > span { font-size: 14px; line-height: 24px; font-variant-numeric: tabular-nums; }
+.mp-said li p { margin: 0; overflow-wrap: anywhere; }
+.mp-said li strong { display: block; font-weight: var(--w-strong); }
+.mp-said button { min-height: 44px; }
+.mp .mp-said-delete { display: block; margin: 0 0 16px; padding: 0; border: 0; background: none; font-size: 14px; color: var(--muted); }
+.mp .mp-said-delete:hover { color: var(--danger); }
 .mp-fold { margin-top: 20px; }
+.mp-said + .mp-fold { margin-top: 32px; }
 .mp-fold summary { width: fit-content; padding: 10px 0; color: var(--muted); cursor: pointer; }
 .mp-fold summary:hover { color: var(--text); }
 .mp-tasks + .mp-fold { margin-top: 32px; }

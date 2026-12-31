@@ -17,6 +17,7 @@ import { useToast } from "../toast";
 import { ask, MeetingFailed, useAutosave, useMeeting, type SaveState } from "./data";
 import type { EditorHandle } from "./editor";
 import { TalkList } from "./talk-list";
+import { Transcript } from "./transcript";
 
 const Editor = lazy(() => import("./editor"));
 
@@ -249,6 +250,7 @@ export function MeetingPanel({ id, today, beside = false }: { id: string; today:
             </Suspense>
             <Drafts view={view} today={today} reload={async () => { touched.current = true; await reload(); }} />
             <Tasks view={view} today={today} act={act} reload={async () => { touched.current = true; await reload(); }} />
+            <Transcript id={id} recordings={view.recordings} act={act} />
             <Fold title="Earlier versions">
               {view.history.length ? (
                 <ul className="mp-history">
