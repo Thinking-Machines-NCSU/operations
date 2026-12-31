@@ -17,7 +17,7 @@ from pathlib import Path
 ENDPOINT = os.environ.get("VCL_ENDPOINT", "https://vcl.ncsu.edu/scheduling/index.php?mode=xmlrpccall")
 IMAGE = "Ubuntu 24.04 LTS"
 # How long it may record. The machine is kept a little longer, for waiting and cleaning up.
-MEETING = int(os.environ.get("MAX_MINUTES") or 60)
+MEETING = int(os.environ.get("MAX_MINUTES") or 120)
 MINUTES = MEETING + 30
 HERE = Path(__file__).parent
 READY_WITHIN = 30 * 60

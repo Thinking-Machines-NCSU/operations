@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Track } from "./tracks.mjs";
 
-const CHANNEL = process.env.CHANNEL || "officers", MAX_MS = Number(process.env.MAX_MINUTES || 60) * 60_000;
+const CHANNEL = process.env.CHANNEL || "officers", MAX_MS = Number(process.env.MAX_MINUTES || 120) * 60_000;
 /** Only checks that it could record. Joins nothing. */
 const CHECK = process.env.CHECK_ONLY === "1";
 const WAIT_MS = 10 * 60_000, EMPTY_MS = 60_000;

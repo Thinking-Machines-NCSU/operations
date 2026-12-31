@@ -3,7 +3,7 @@
 Records the club's online meetings on Discord, with everyone's knowledge. It's started by hand with the **Meeting bot** job in GitHub Actions.
 
 1. `run_on_vcl.py` reserves a VCL machine, copies the bot there, runs it, and ends the reservation.
-2. `record.mjs` waits up to 10 minutes for someone to be in the voice channel, joins, and saves each person separately (`tracks.mjs`). It leaves when everyone else has left for a minute, or after an hour.
+2. `record.mjs` waits up to 10 minutes for someone to be in the voice channel, joins, and saves each person separately (`tracks.mjs`). It leaves when everyone else has left for a minute, or after two hours.
 3. The audio is deleted. Turning it into a transcript comes next.
 
 It posts nothing in the chat, so tell people at the start that it's recording. In the voice channel the bot's role needs View Channel and Connect.

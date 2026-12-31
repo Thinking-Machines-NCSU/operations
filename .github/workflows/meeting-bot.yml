@@ -18,10 +18,10 @@ jobs:
   record:
     runs-on: ubuntu-latest
     environment: vcl
-    timeout-minutes: 135
+    timeout-minutes: 200
     env:
       VCL_TOKEN: ${{ secrets.VCL_TOKEN }}
-      MAX_MINUTES: 60
+      MAX_MINUTES: 120
       CHECK_ONLY: ${{ github.event_name == 'push' && github.run_attempt == 1 && '1' || '0' }}
     steps:
       - uses: actions/checkout@v5
