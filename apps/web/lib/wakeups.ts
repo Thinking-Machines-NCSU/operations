@@ -11,7 +11,7 @@ export type Wakeup = { batch: string; input: string; related: string; fresh: str
 const REF = /\b[mdtef]\d+\b/g;
 /** Results start each line with the ref of what it shows. */
 const LINE_REF = /^([mdtef]\d+)\b/gm;
-const isLookup = (c: Call) => c.name === "search" || c.name === "read";
+export const isLookup = (c: Call) => c.name === "search" || c.name === "read";
 const args = (c: Call) => (c.args && typeof c.args === "object" ? c.args : {}) as Record<string, unknown>;
 const sourcesOf = (c: Call) => (Array.isArray(args(c).sources) ? (args(c).sources as unknown[]).filter((s): s is string => typeof s === "string") : []);
 const failed = (c: Call) => c.result.startsWith("Error");

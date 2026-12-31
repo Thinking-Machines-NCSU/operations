@@ -6,6 +6,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { KeepGoing } from "@/components/keep-going";
 import { ClubItemRow } from "@/components/club-item";
 import { SearchResults } from "@/components/search-results";
+import { ToolCall } from "@/components/tool-call";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
 import { ownedBy } from "@/lib/agent/lookup";
@@ -24,12 +25,7 @@ function Step({ step }: { step: TestStep }) {
       ) : (
         <>
           {step.reasoning && <details><summary className="muted small">Reasoning</summary><pre>{step.reasoning}</pre></details>}
-          {step.toolCalls?.map((c, i) => (
-            <div key={i} className="call">
-              <code>{c.name}</code> <span className={c.result.startsWith("Error") ? "error small" : "muted small"}>→ {c.result}</span>
-              <pre>{JSON.stringify(c.args, null, 1)}</pre>
-            </div>
-          ))}
+          {step.toolCalls?.map((c, i) => <ToolCall key={i} call={c} />)}
           {step.text?.startsWith("Club brief") ? (
             <details><summary className="muted small">{step.text.split(":\n")[0]}</summary><pre>{step.text.slice(step.text.indexOf("\n") + 1)}</pre></details>
           ) : step.text && <p className="small">{step.text}</p>}

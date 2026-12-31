@@ -3,24 +3,13 @@ import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FoldAll } from "@/components/fold-all";
+import { ToolCall } from "@/components/tool-call";
 import { requireAdmin } from "@/lib/admin";
 import { batchCost, formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
-import { describeCall, lookupsIn, wakeups, type Turn, type Verdict, type Wakeup } from "@/lib/wakeups";
+import { lookupsIn, wakeups, type Turn, type Verdict, type Wakeup } from "@/lib/wakeups";
 
 const NAMES: [Verdict, string][] = [["used", "used"], ["led", "led to a read"], ["unused", "never cited"], ["known", "nothing new"], ["nothing", "found nothing"], ["refused", "refused"]];
-
-/** A result, with the lines it hadn't seen before marked. */
-function Result({ text, fresh }: { text: string; fresh?: Set<string> }) {
-  return (
-    <pre className="got">
-      {text.split("\n").map((l, i) => {
-        const ref = /^([mdtef]\d+)\b/.exec(l)?.[1];
-        return <span key={i} className={ref && fresh?.has(ref) ? "fresh" : undefined}>{l}{"\n"}</span>;
-      })}
-    </pre>
-  );
-}
 
 function TurnView({ turn: { step, n, calls } }: { turn: Turn }) {
   const brief = step.text?.startsWith("Club brief");
@@ -28,21 +17,7 @@ function TurnView({ turn: { step, n, calls } }: { turn: Turn }) {
     <div className="turn">
       <h3>{brief ? "Daily brief, rewritten" : n ? `Call ${n}` : "Note"} {step.usage && <span className="muted small">{formatCost(step.usage.cost)} · {step.usage.output.toLocaleString()} tokens written</span>}</h3>
       {step.reasoning && <details><summary className="muted small">What it was thinking</summary><pre className="got">{step.reasoning}</pre></details>}
-      {calls.map(({ call, lookup }, i) => (
-        <div key={i} className="asked">
-          {lookup ? (
-            <details>
-              <summary>{lookup.asked} <span className={`verdict ${lookup.verdict}`}>{lookup.why}</span></summary>
-              <Result text={call.result} fresh={lookup.refs} />
-            </details>
-          ) : (
-            <details>
-              <summary><strong>{call.name.replaceAll("_", " ")}</strong> <span className={call.result.startsWith("Error") ? "error small" : "small"}>{call.result}</span></summary>
-              <pre className="got">{JSON.stringify(call.args, null, 1)}</pre>
-            </details>
-          )}
-        </div>
-      ))}
+      {calls.map(({ call, lookup }, i) => <ToolCall key={i} call={call} fresh={lookup?.refs} note={lookup && <span className={`verdict ${lookup.verdict}`}>{lookup.why}</span>} />)}
       {step.text && (brief ? <details><summary className="muted small">The brief</summary><pre className="got">{step.text.slice(step.text.indexOf("\n") + 1)}</pre></details> : <p className="said">{step.text}</p>)}
       {step.error && <p className="error small">{step.error}</p>}
     </div>

@@ -60,7 +60,6 @@ input[type=date] { font: inherit; color: inherit; background: var(--surface); bo
 .log summary { cursor: pointer; }
 .step { margin: 8px 0 8px 12px; }
 .step pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0; max-height: 320px; overflow: auto; }
-.call { margin: 4px 0; }
 /* Memory */
 .item-action { float: right; margin-left: 8px; }
 .item-action button { padding: 2px 8px; font-size: 12px; }
@@ -576,7 +575,6 @@ a.chat-title:hover { text-decoration: underline; }
 .wakeup summary { cursor: pointer; padding: 4px 0; overflow-wrap: anywhere; }
 .got { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 4px 0; max-height: 420px; overflow-y: auto; }
 .got.new { border-left: 3px solid var(--accent); }
-.got .fresh { box-shadow: -6px 0 0 -3px var(--accent); }
 .turn { margin: 12px 0 0 14px; }
 .turn h3 { font-size: 14px; margin: 0 0 2px; }
 .said { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
@@ -715,3 +713,17 @@ a.meeting-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent
   .meeting-row:has(button) { grid-template-columns: 44px minmax(0, 1fr) auto; }
 }
 @media (prefers-reduced-motion: reduce) { .mp, .mp-shade { animation: none; } }
+/* What the agent asked a tool for, and what came back */
+.log .tool-call, .tool-call { border: 0; padding: 2px 0; }
+.tool-call > summary { cursor: pointer; padding: 4px 0; overflow-wrap: anywhere; }
+.tool-intro { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--muted); margin: 4px 0; }
+.tool-rows { list-style: none; margin: 4px 0 8px; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 480px; overflow-y: auto; background: var(--surface); }
+.tool-rows li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 8px 10px; border-left: 3px solid transparent; }
+.tool-rows li + li { border-top: 1px solid var(--line); }
+.tool-rows li.fresh { border-left-color: var(--accent); }
+.tool-rows code { font-size: 12px; color: var(--muted); padding-top: 1px; }
+.tool-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.tool-args { margin: 4px 0 8px; font-size: 14px; }
+.tool-args div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; padding: 3px 0; }
+.tool-args dt { color: var(--muted); }
+.tool-args dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
