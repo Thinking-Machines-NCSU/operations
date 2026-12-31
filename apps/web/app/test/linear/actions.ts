@@ -1,4 +1,5 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/admin";
 import { BadExport, importLinear } from "@/lib/linear/import";
@@ -15,5 +16,6 @@ export async function bringInLinear(form: FormData) {
       problem = e.message;
     }
   }
+  revalidatePath("/test/linear");
   redirect(problem ? `/test/linear?error=${encodeURIComponent(problem.slice(0, 300))}` : "/test/linear");
 }
