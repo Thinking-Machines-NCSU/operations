@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  type AnyPgColumn,
   customType,
   index,
   integer,
@@ -320,6 +321,8 @@ export const clubItems = pgTable(
     location: text("location"),
     /** Which Google calendar an event is published to; null for only in the app. */
     calendar: text("calendar").$type<ClubCalendar>(),
+    /** The meeting a task is for. */
+    meetingId: uuid("meeting_id").references((): AnyPgColumn => meetings.id, { onDelete: "set null" }),
     done: boolean("done").notNull().default(false),
     doneAt: timestamp("done_at", { withTimezone: true }),
     /** Officer who marked it done; null if the agent did. */
@@ -335,8 +338,46 @@ export const clubItems = pgTable(
     deletedById: uuid("deleted_by_id").references(() => officers.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [unique("club_items_run_ref_uq").on(t.runId, t.ref).nullsNotDistinct()],
+  (t) => [unique("club_items_run_ref_uq").on(t.runId, t.ref).nullsNotDistinct(), index("club_items_meeting_idx").on(t.meetingId)],
 ).enableRLS();
+
+/** `time` is as people write it: "6:45" or "6:45-7:15". */
+export type AgendaRow = { time: string | null; title: string; detail: string | null; person: string | null };
+export type MeetingPart = "details" | "agenda" | "notes";
+export type MeetingDetails = { topic: string | null; lead: string | null };
+
+/** What's planned for one of the club's events. The event has its name, date, time and place, and its ref (e12) names the meeting too. */
+export const meetings = pgTable("meetings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  itemId: uuid("item_id").notNull().unique().references((): AnyPgColumn => clubItems.id, { onDelete: "cascade" }),
+  topic: text("topic"),
+  /** Who's leading it, as people write it: "Zach and Owen". */
+  lead: text("lead"),
+  agenda: jsonb("agenda").$type<AgendaRow[]>().notNull().default([]),
+  /** Markdown. */
+  notes: text("notes").notNull().default(""),
+  /** The club doc it was brought in from. */
+  docUrl: text("doc_url"),
+  ...timestamps,
+}).enableRLS();
+
+/** Every change to a meeting's plan, with how that part was before, so any of them can be put back. */
+export const meetingEdits = pgTable(
+  "meeting_edits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    meetingId: uuid("meeting_id").notNull().references(() => meetings.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
+    /** The officer's own agent, like "Claude", when it made the change for them. */
+    via: text("via"),
+    part: text("part").$type<MeetingPart>().notNull(),
+    before: jsonb("before").$type<MeetingDetails | AgendaRow[] | string>().notNull(),
+  },
+  (t) => [index("meeting_edits_meeting_idx").on(t.meetingId, t.at)],
+).enableRLS();
+export type Meeting = typeof meetings.$inferSelect;
+export type MeetingEdit = typeof meetingEdits.$inferSelect;
 
 /** The agent's daily summary of what the club is working on. */
 export const clubBriefs = pgTable(

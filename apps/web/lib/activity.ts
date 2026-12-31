@@ -1,6 +1,6 @@
 import "server-only";
 import { clubActivity, clubItems, officers, replyDrafts, type ActivityAction, type ClubItem, type ClubRole, type Officer, type OpsDb, type ReplyDraft } from "@operations/core";
-import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
 
 // What happened to the club's items and replies, and who did it. Each entry is saved together with the change itself.
@@ -34,6 +34,7 @@ export function describeChange(before: ClubItem, after: ClubItem): { action: Act
   moved("assignee", "owner ");
   moved("role", "role ");
   if (before.notes !== after.notes && !after.deletedAt) said.push("notes updated");
+  if (before.meetingId !== after.meetingId) said.push(after.meetingId ? "added to a meeting" : "taken out of its meeting");
   const published = before.calendar !== after.calendar;
   const where = after.calendar ? `on the ${after.calendar}' calendar` : "taken off Google Calendar";
   const only = said.join(", ") || null;
@@ -97,7 +98,7 @@ export type ActivityEntry = {
 const MAX_ENTRIES = 100;
 
 /** What happened in the club's space, newest first. For older ones, pass the last entry you have as `before`. */
-export async function recentActivity({ before, itemId, limit = 30 }: { before?: { at: Date; id: string }; itemId?: string; limit?: number } = {}): Promise<ActivityEntry[]> {
+export async function recentActivity({ before, itemId, about, limit = 30 }: { before?: { at: Date; id: string }; itemId?: string; /** Only items like this. */ about?: SQL; limit?: number } = {}): Promise<ActivityEntry[]> {
   const rows = await getDb()
     .select({ entry: clubActivity, item: clubItems, reply: replyDrafts, officer: officers })
     .from(clubActivity)
@@ -105,7 +106,7 @@ export async function recentActivity({ before, itemId, limit = 30 }: { before?: 
     .leftJoin(replyDrafts, eq(replyDrafts.id, clubActivity.replyId))
     .leftJoin(officers, eq(officers.id, clubActivity.officerId))
     .where(and(
-      isNull(clubItems.runId), isNull(replyDrafts.runId), itemId ? eq(clubActivity.itemId, itemId) : undefined,
+      isNull(clubItems.runId), isNull(replyDrafts.runId), itemId ? eq(clubActivity.itemId, itemId) : undefined, about,
       before && or(lt(clubActivity.at, before.at), and(eq(clubActivity.at, before.at), lt(clubActivity.id, before.id))),
     ))
     .orderBy(desc(clubActivity.at), desc(clubActivity.id))

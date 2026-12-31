@@ -1,5 +1,5 @@
 import "server-only";
-import { captures, clubBriefs, clubItems, driveEvents, driveFiles, driveSections, emails, officers, type Capture, type ClubItem, type ClubRole, type DriveFile } from "@operations/core";
+import { captures, clubBriefs, clubItems, driveEvents, driveFiles, driveSections, emails, meetings, officers, type Capture, type ClubItem, type ClubRole, type DriveFile } from "@operations/core";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { recentActivity, type ActivityEntry } from "../activity";
 import { CLUB_HANDBOOK } from "../agent/handbook";
@@ -12,6 +12,7 @@ import { GITHUB_CHANNEL, isUnknownOnGitHub } from "../github/ingest";
 import { GMAIL_CHANNEL } from "../gmail/ingest";
 import { removeSecrets } from "../private";
 import { captureWithContext } from "../sources";
+import { nextMeetingLine, searchMeetings } from "./meetings";
 
 // What an officer's agent can read. Everything is the club's own (run_id null) and comes back as plain text.
 // Ids: items keep their short ref (t3, e2, f4); messages are msg_<id>; docs are Google's file id, with #<n> for one part.
@@ -70,13 +71,14 @@ export function describeActivity(e: ActivityEntry) {
 export async function overview() {
   const db = getDb(), day = today();
   const own = and(isNull(clubItems.runId), isNull(clubItems.deletedAt));
-  const [team, [brief], items, files, [heard]] = await Promise.all([
+  const [team, [brief], items, files, [heard], meeting] = await Promise.all([
     db.select().from(officers).where(eq(officers.active, true)).orderBy(asc(officers.name)),
     db.select().from(clubBriefs).where(isNull(clubBriefs.runId)).orderBy(desc(clubBriefs.day)).limit(1),
     db.select().from(clubItems).where(and(own, eq(clubItems.done, false), or(eq(clubItems.kind, "task"), and(eq(clubItems.kind, "event"), gte(clubItems.date, day)))))
       .orderBy(sql`${clubItems.date} asc nulls last`, asc(clubItems.startTime)).limit(80),
     db.select().from(driveFiles).where(visibleFiles(new Date())).orderBy(desc(driveFiles.modifiedTime)).limit(12),
     db.select({ at: max(captures.postedAt) }).from(captures).where(inArray(captures.channelId, Object.keys(CLUB_CHANNELS))),
+    nextMeetingLine(),
   ]);
   const of = (kind: ClubItem["kind"]) => items.filter((i) => i.kind === kind).map(describeItem).join("\n") || "(none)";
   return [
@@ -84,6 +86,7 @@ export async function overview() {
     `# Officers\n${team.map((o) => `${o.name}${o.roles.length ? ` (${o.roles.join(", ")})` : ""}`).join("\n")}`,
     // Its source refs only mean something to the club's own agent.
     brief && `# What the club is working on (written ${brief.day} by the club's agent)\n${brief.text.replace(/\[[^\]\n]*\]/g, (m) => m.replace(/\b[dmtef]\d+\b,?\s*/g, "")).replace(/ ?\[\s*\]/g, "")}`,
+    meeting && `# Next meeting\n${meeting}`,
     `# Open tasks\n${of("task")}`,
     `# Coming up\n${of("event")}`,
     `# Most recently changed in Drive\n${files.map(describeFile).join("\n") || "(none)"}`,
@@ -93,17 +96,18 @@ export async function overview() {
 }
 
 export async function search(query: string) {
+  const planned = await searchMeetings(query);
   const hits = await lookupLoosely(query, { runId: null, channelIds: CHANNELS, since: new Date(0), at: new Date() }, 15);
-  if (!hits.length) return "Nothing found. It matches words, not meaning, so try other words for the same thing.";
+  if (!hits.length && !planned.length) return "Nothing found. It matches words, not meaning, so try other words for the same thing.";
   const ids = hits.flatMap((h) => (h.kind === "message" ? [h.captureId] : []));
   const messages = ids.length ? await getDb().select().from(captures).where(inArray(captures.id, ids)) : [];
   const outside = await outsideIds(messages);
-  return hits.map((h) => {
+  return [...planned, ...hits.map((h) => {
     if (h.kind === "item") return describeItem(h.item);
     if (h.kind === "doc") return `${h.doc.file.id}#${h.doc.section.position} “${h.doc.file.name}”${h.doc.section.heading ? ` > ${h.doc.section.heading}` : ""} (doc last changed ${when(h.doc.file.modifiedTime)})\n  ${excerpt(h.doc.section.text, h.words, 400)}`;
     const c = messages.find((m) => m.id === h.captureId);
     return c && !fromForm(c) ? describeMessage(c, outside, excerpt(removeSecrets(c.text), h.words, 400)) : "";
-  }).filter(Boolean).join("\n\n") || "Nothing found.";
+  })].filter(Boolean).join("\n\n") || "Nothing found.";
 }
 
 /** Form responses hold members' names and answers, so they're left out everywhere. */
@@ -124,13 +128,15 @@ export async function itemByRef(ref: string) {
 
 async function readItem(ref: string) {
   const item = await itemByRef(ref);
-  const [sources, history] = await Promise.all([
+  const [sources, history, [meeting]] = await Promise.all([
     item.sourceIds.length ? getDb().select().from(captures).where(inArray(captures.id, item.sourceIds)).orderBy(asc(captures.postedAt)) : [],
     recentActivity({ itemId: item.id, limit: 50 }),
+    item.meetingId ? getDb().select({ ref: clubItems.ref, title: clubItems.title }).from(meetings).innerJoin(clubItems, eq(clubItems.id, meetings.itemId)).where(eq(meetings.id, item.meetingId))
+      : getDb().select({ ref: sql<null>`null`, title: sql<string>`''` }).from(meetings).where(eq(meetings.itemId, item.id)),
   ]);
   const outside = await outsideIds(sources);
   return lines([
-    describeItem(item), item.notes && `Notes: ${item.notes}`,
+    describeItem(item), meeting && (meeting.ref ? `For the meeting ${meeting.ref} “${oneLine(meeting.title)}”` : "It has a plan: read_meeting shows it."), item.notes && `Notes: ${item.notes}`,
     history.length > 0 && `\nWho did what, newest first:\n${history.map(describeActivity).join("\n")}`,
     sources.length > 0 && `\nWhere it came from:\n${sources.filter((c) => !fromForm(c)).map((c) => describeMessage(c, outside)).join("\n")}`,
   ]);

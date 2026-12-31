@@ -1,5 +1,5 @@
 import "server-only";
-import { captures, clubItems, type ClubItem } from "@operations/core";
+import { captures, clubItems, meetings, type ClubItem } from "@operations/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { saveChange, saveNew, type Actor, type Tx } from "../activity";
@@ -11,7 +11,7 @@ import { describeItem, docPart, itemByRef, NOTES_CHANNEL, ToolError, today } fro
 
 // What an officer's agent can change. The officer's own words are saved with each change, so it can always be traced.
 
-type Fields = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done">>;
+type Fields = Partial<Pick<ClubItem, "title" | "notes" | "role" | "assignee" | "date" | "startTime" | "endTime" | "location" | "done" | "meetingId">>;
 export type Basis = { said: string; based_on?: string[] };
 
 /** Club logins are never saved, even when an officer asks. */
@@ -19,10 +19,10 @@ function noSecrets(...texts: (string | null | undefined)[]) {
   if (texts.some((t) => t && removeSecrets(t) !== t)) throw new ToolError("Not saved: that looks like it has a password, code, key or sign-in link in it. Those don't belong here. Leave that part out and try again.");
 }
 
-const actor = (s: AgentSession): Actor => ({ kind: "officer", id: s.officer.id, via: s.via });
+export const actor = (s: AgentSession): Extract<Actor, { kind: "officer" }> => ({ kind: "officer", id: s.officer.id, via: s.via });
 
 /** Saved once per day, so one sentence that leads to three changes is one source. */
-async function saveWords(tx: Tx, s: AgentSession, said: string) {
+export async function saveWords(tx: Tx, s: AgentSession, said: string) {
   const ref = `note:${s.officer.id}:${today()}:${createHash("sha256").update(said).digest("hex").slice(0, 24)}`;
   const now = new Date();
   await tx.insert(captures).values({
@@ -46,6 +46,15 @@ async function cite(refs: string[] = []) {
 
 function checkTimes(i: Pick<Fields, "startTime" | "endTime">) {
   if (i.endTime && !i.startTime) throw new ToolError("An end time needs a start time.");
+}
+
+/** The meeting a task is for, from its ref. Null takes the task out of it. */
+export async function meetingId(ref: string | null | undefined) {
+  if (!ref) return ref as null | undefined;
+  const event = await itemByRef(ref);
+  const [meeting] = await getDb().select({ id: meetings.id }).from(meetings).where(eq(meetings.itemId, event.id));
+  if (!meeting) throw new ToolError(`${ref} isn't a planned meeting. Use list_meetings.`);
+  return meeting.id;
 }
 
 const PREFIX = { task: "t", event: "e", memory: "f" } as const;
