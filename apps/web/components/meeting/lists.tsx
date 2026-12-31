@@ -77,13 +77,12 @@ export function Meetings({ about, today, children }: { about: About; today: stri
   useEffect(() => { window.scrollTo(0, 0); }, [meetingId]);
   const group = (kind: Kind, name: string) => {
     const own = pages.filter((e) => (about[e.id]?.kind ?? (e.calendar === "officers" ? "officers" : "members")) === kind);
-    const ahead = own.filter((e) => e.date! >= today), past = own.filter((e) => e.date! < today).reverse();
-    const rows = (some: Item[]) => <ul>{some.map((e) => <Row key={e.id} event={e} about={about} today={today} shown={e.id === shown} />)}</ul>;
+    // The next one first, then the ones that are over, latest first.
+    const sorted = [...own.filter((e) => e.date! >= today), ...own.filter((e) => e.date! < today).reverse()];
     return (
       <section>
         <h2>{name}</h2>
-        {ahead.length ? rows(ahead) : <p className="muted">None coming up.</p>}
-        {past.length > 0 && <details open={past.some((e) => e.id === shown) || undefined}><summary>Past ({past.length})</summary>{rows(past)}</details>}
+        {sorted.length ? <ul>{sorted.map((e) => <Row key={e.id} event={e} about={about} today={today} shown={e.id === shown} />)}</ul> : <p className="muted">None yet.</p>}
       </section>
     );
   };
