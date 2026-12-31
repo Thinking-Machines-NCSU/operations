@@ -1,5 +1,5 @@
 // Records one online meeting on Discord, from when someone's in the voice channel until everyone has left.
-// It says in the channel's chat that it's recording, and doesn't record if it can't.
+// It posts nothing: people see it in the call, and whoever starts it tells them it's recording.
 // Prints no names: these lines end up in a public log. For now the audio is deleted at the end, whatever happens.
 import { EndBehaviorType, entersState, joinVoiceChannel, VoiceConnectionStatus } from "@discordjs/voice";
 import { ChannelType, Client, Events, GatewayIntentBits, PermissionFlagsBits as Can } from "discord.js";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Track } from "./tracks.mjs";
 
 const CHANNEL = process.env.CHANNEL || "officers", MAX_MS = Number(process.env.MAX_MINUTES || 60) * 60_000;
-/** Only checks that it could record. Joins nothing and says nothing. */
+/** Only checks that it could record. Joins nothing. */
 const CHECK = process.env.CHECK_ONLY === "1";
 const WAIT_MS = 10 * 60_000, EMPTY_MS = 60_000;
 
@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => process.exit(1));
 class Stop extends Error {}
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates], allowedMentions: { parse: [] } });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
 client.on("error", (e) => note(`Discord: ${e.code ?? e.name}`));
 
 async function main() {
@@ -34,23 +34,21 @@ async function main() {
   const found = client.guilds.cache.flatMap((g) => g.channels.cache.filter((c) => c.type === ChannelType.GuildVoice && c.name.toLowerCase() === CHANNEL.toLowerCase()));
   if (found.size !== 1) throw new Stop(`Found ${found.size} voice channels called “${CHANNEL}” that the bot can see`);
   const channel = found.first(), may = channel.permissionsFor(client.user);
-  const missing = Object.entries({ "View Channel": Can.ViewChannel, Connect: Can.Connect, "Send Messages": Can.SendMessages }).filter(([, p]) => !may?.has(p)).map(([name]) => name);
+  const missing = Object.entries({ "View Channel": Can.ViewChannel, Connect: Can.Connect }).filter(([, p]) => !may?.has(p)).map(([name]) => name);
   if (missing.length) throw new Stop(`In “${CHANNEL}”, the bot's role still needs: ${missing.join(", ")}`);
-  say(true, `Allowed to join “${CHANNEL}” and say it's recording`);
+  say(true, `Allowed to join “${CHANNEL}”`);
   if (CHECK) return;
 
   const people = () => channel.guild.voiceStates.cache.filter((v) => v.channelId === channel.id && v.id !== client.user.id && !v.member?.user.bot).size;
   if (!people()) note("Waiting for someone to join the call");
   for (const until = Date.now() + WAIT_MS; !people(); await sleep(1000)) if (Date.now() > until) throw new Stop("Nobody joined the call within 10 minutes");
 
-  await channel.send("🔴 I'm recording this meeting for the club's notes. If you'd rather not be recorded, say so or stay muted.").catch((e) => { throw new Stop(`Couldn't say it's recording, so it didn't record: ${e.code ?? e.name}`); });
   const tracks = new Map(), began = Date.now();
   try {
     const why = await record(channel, people, tracks, began);
     say(true, `Left after ${((Date.now() - began) / 60_000).toFixed(1)} minutes: ${why}`);
   } finally {
     for (const t of tracks.values()) t.close();
-    await channel.send("⚪ I've stopped recording.").catch(() => note("Couldn't say it stopped"));
   }
   if (!tracks.size) throw new Stop("Heard nobody. Was anyone talking and not muted?");
   let n = 0;
