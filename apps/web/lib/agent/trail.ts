@@ -5,6 +5,7 @@ import { getDb } from "../db";
 import type { DocHit } from "../drive/search";
 import { repoOf } from "../github/digest";
 import { visibleFiles } from "./lookup";
+import { sectionColumns, textAt } from "../drive/versions";
 
 // Following a lead without searching: what came before and after something, and the club docs people link to.
 
@@ -34,7 +35,7 @@ export async function nameLinks(text: string, at: Date) {
 /** A club file's sections, as of `at`. */
 export async function sectionsOf(fileId: string, at: Date): Promise<DocHit[]> {
   return getDb()
-    .select({ file: driveFiles, section: { id: driveSections.id, fileId: driveSections.fileId, position: driveSections.position, heading: driveSections.heading, text: driveSections.text } })
+    .select({ file: driveFiles, section: sectionColumns })
     .from(driveSections).innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
-    .where(and(eq(driveFiles.id, fileId), visibleFiles(at))).orderBy(asc(driveSections.position));
+    .where(and(eq(driveFiles.id, fileId), visibleFiles(at), textAt(at))).orderBy(asc(driveSections.position));
 }

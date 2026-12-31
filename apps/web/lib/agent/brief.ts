@@ -5,6 +5,7 @@ import { getDb } from "../db";
 import type { ChatMessage } from "./llm";
 import { visibleFiles } from "./lookup";
 import type { DocRefs } from "./tools";
+import { sectionColumns, textAt } from "../drive/versions";
 
 // Layer 2 of the agent's context: a short summary of what the club is working on, included in every call. It's
 // rewritten from scratch once a day instead of appended to, so old news drops out and the prompt stays cached all day.
@@ -36,11 +37,11 @@ Rules:
 
 export async function briefMessages(o: { header: string; at: Date; docs: DocRefs; previous: string; items: string; messages: string; github: string }): Promise<ChatMessage[]> {
   const rows = await getDb()
-    .select({ file: driveFiles, section: { id: driveSections.id, fileId: driveSections.fileId, position: driveSections.position, heading: driveSections.heading, text: driveSections.text } })
+    .select({ file: driveFiles, section: sectionColumns })
     .from(driveSections)
     .innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
-    .where(and(visibleFiles(o.at), eq(driveFiles.mimeType, "application/vnd.google-apps.document")))
-    .orderBy(desc(driveFiles.modifiedTime), asc(driveSections.position));
+    .where(and(visibleFiles(o.at), textAt(o.at), eq(driveFiles.mimeType, "application/vnd.google-apps.document")))
+    .orderBy(desc(driveSections.since), asc(driveSections.position));
   const seen = new Set<string>();
   const shown: string[] = [];
   const notShown = new Set<string>();

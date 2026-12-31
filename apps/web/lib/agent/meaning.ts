@@ -4,6 +4,7 @@ import { eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { removeSecrets } from "../private";
 import { among, ownedBy, visibleFiles, withContent, type Hit, type Scope } from "./lookup";
+import { textAt } from "../drive/versions";
 
 // Vector search: finds things that mean the same, even in different words. A small model turns each text into 1,536
 // numbers, and texts with similar numbers mean similar things. The numbers are kept in Postgres (pgvector).
@@ -45,7 +46,7 @@ function passages(scope: Scope) {
     select kind, id, same, text, md5(${MODEL}::text || text) as hash from (
       select 'doc' as kind, ${driveSections.id} as id, md5(${driveSections.text}) as same, ${driveFiles.name} || ' > ' || ${driveSections.heading} || E'\\n' || ${driveSections.text} as text
       from ${driveSections} join ${driveFiles} on ${driveFiles.id} = ${driveSections.fileId}
-      where ${visibleFiles(scope.at)}
+      where ${visibleFiles(scope.at)} and ${textAt(scope.at)}
       union all
       select 'message', ${captures.id}, ${captures.id}::text, coalesce(${captures.author} || ': ', '') || ${captures.text}
       from ${captures}

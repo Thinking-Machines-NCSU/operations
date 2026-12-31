@@ -502,12 +502,15 @@ export const driveSections = pgTable(
     /** Headings above this text, e.g. "Roles > President". */
     heading: text("heading").notNull(),
     text: text("text").notNull(),
+    /** When this version of the doc was saved, and when the next one replaced it. The current one has no `until`. */
+    since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
+    until: timestamp("until", { withTimezone: true }),
     search: tsvector("search").generatedAlwaysAs(
       sql`setweight(to_tsvector('english', heading), 'A') || setweight(to_tsvector('english', text), 'B')`,
     ),
   },
   (t) => [
-    uniqueIndex("drive_sections_file_position_uq").on(t.fileId, t.position),
+    uniqueIndex("drive_sections_version_uq").on(t.fileId, t.since, t.position),
     index("drive_sections_search_idx").using("gin", t.search),
   ],
 ).enableRLS();

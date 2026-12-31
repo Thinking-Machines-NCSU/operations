@@ -26,6 +26,12 @@ takes a few checks to copy fully.
 Run `checkHistory` once. It only reads Drive and writes a summary to the log: how many old versions there are, and how
 many of the days people edited a doc have one. It starts at August 1, or at the `HISTORY_FROM` script property.
 
+## Bring in the past
+
+Run `importHistory` once, after `checkHistory` looks right. It copies the older versions Google kept, and older comments and
+moves, so a test run sees each doc as it was that day. If it runs out of time it goes on by itself until the log says `Done.`
+Days Google has no version from show the last one before them.
+
 ## Good to know
 
 - Anyone who can open the script project can read `SECRET`. Keep the project in the club account and don't share it.

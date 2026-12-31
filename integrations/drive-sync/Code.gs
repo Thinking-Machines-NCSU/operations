@@ -106,12 +106,78 @@ function checkHistory() {
   }
 }
 
+/**
+ * Run this once by hand to copy the past into the app: the versions Google kept of each doc, and older comments and
+ * moves. Goes back to August 1, or to the HISTORY_FROM script property, and takes one older version of each doc for
+ * what it said then. If it runs out of time, it goes on by itself a minute later. Safe to run again.
+ */
+function importHistory() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60 * 1000)) { // The regular check is busy.
+    ScriptApp.newTrigger('importHistory').timeBased().after(60 * 1000).create();
+    console.log('The regular check is running. Starting by itself in a minute.');
+    return;
+  }
+  const started = Date.now(), store = PropertiesService.getScriptProperties(), done = JSON.parse(store.getProperty('HISTORY_DONE') || '[]');
+  try {
+    ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'importHistory').forEach((t) => ScriptApp.deleteTrigger(t));
+    const from = new Date((property_('HISTORY_FROM') || '2026-08-01') + 'T04:00:00Z').toISOString();
+    const files = listFolder_(folderId_()).filter((f) => !/\(responses\)/i.test(f.name));
+    const docs = files.filter((f) => VERSION_TYPES[f.mimeType] && !done.includes(f.id));
+    const { files: saved } = app_({ type: 'history' });
+    if (!done.includes('past')) {
+      app_({ type: 'past', events: readActivity_(from, new Date().toISOString()), comments: files.flatMap((f) => readComments_(f.id, from)) });
+      done.push('past');
+      store.setProperty('HISTORY_DONE', JSON.stringify(done));
+    }
+    let sent = 0, left = docs.length;
+    for (const f of docs) {
+      if (Date.now() - started > TIME_BUDGET_MS) break;
+      const all = readVersions_(f.id), first = all.filter((v) => v.modifiedTime < from).length - 1;
+      let failed = 0, plain = 0;
+      for (const v of all.slice(Math.max(0, first))) {
+        if ((saved[f.id] || []).includes(new Date(v.modifiedTime).toISOString())) continue;
+        const links = v.exportLinks || {}, link = links[VERSION_TYPES[f.mimeType]] || links['text/plain'];
+        if (!link) { failed++; continue; }
+        if (!links[VERSION_TYPES[f.mimeType]]) plain++;
+        let text;
+        try {
+          text = fetch_(link).getContentText('UTF-8');
+        } catch (e) {
+          if (e.retryable) throw e;
+          failed++;
+          continue;
+        }
+        app_({ type: 'version', fileId: f.id, at: v.modifiedTime, by: (v.lastModifyingUser || {}).displayName,
+          text: removePrivate_(text, f.mimeType === 'application/vnd.google-apps.presentation').slice(0, MAX_TEXT) });
+        sent++;
+      }
+      if (failed || plain) console.log(f.name + ': ' + failed + ' versions could not be read, ' + plain + ' came without headings');
+      done.push(f.id);
+      store.setProperty('HISTORY_DONE', JSON.stringify(done));
+      left--;
+    }
+    console.log(sent + ' versions copied. ' + (left ? left + ' docs left; going on by itself in a minute.' : 'Done.'));
+    if (left) ScriptApp.newTrigger('importHistory').timeBased().after(60 * 1000).create();
+    else store.deleteProperty('HISTORY_DONE');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** What each kind of file is copied as. The same as in exportText_. */
+const VERSION_TYPES = {
+  'application/vnd.google-apps.document': 'text/markdown',
+  'application/vnd.google-apps.presentation': 'text/plain',
+  'application/vnd.google-apps.spreadsheet': 'text/csv',
+};
+
 /** The versions Google kept of a file, oldest first. */
 function readVersions_(id) {
   const versions = [];
   let pageToken = '';
   do {
-    const page = google_('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=1000&fields=' + encodeURIComponent('nextPageToken,revisions(id,modifiedTime,exportLinks)')
+    const page = google_('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=1000&fields=' + encodeURIComponent('nextPageToken,revisions(id,modifiedTime,exportLinks,lastModifyingUser(displayName))')
       + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''));
     versions.push(...(page.revisions || []));
     pageToken = page.nextPageToken;

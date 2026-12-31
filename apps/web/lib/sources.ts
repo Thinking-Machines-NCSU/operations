@@ -3,6 +3,7 @@ import { captures, driveFiles, driveSections, emails, type Capture } from "@oper
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, or, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
 import { CLUB_CHANNELS } from "./discord";
+import { currentText } from "./drive/versions";
 
 export type SourceContext = {
   capture: Capture;
@@ -40,6 +41,6 @@ async function quotedPart(capture: Capture) {
   const [now] = await getDb()
     .select({ name: driveFiles.name, url: driveFiles.url, heading: driveSections.heading, text: driveSections.text })
     .from(driveSections).innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
-    .where(and(eq(driveFiles.id, fileId), isNull(driveFiles.removedAt), eq(driveSections.heading, capture.context ?? ""))).orderBy(asc(driveSections.position)).limit(1);
+    .where(and(eq(driveFiles.id, fileId), isNull(driveFiles.removedAt), currentText, eq(driveSections.heading, capture.context ?? ""))).orderBy(asc(driveSections.position)).limit(1);
   return now ?? null;
 }

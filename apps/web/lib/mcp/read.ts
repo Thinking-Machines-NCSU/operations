@@ -16,6 +16,7 @@ import { captureWithContext } from "../sources";
 import { draftNote, draftText } from "./drafts";
 import { nextMeetingLine, searchMeetings, topicLines } from "./meetings";
 import { draftName, draftSummaries } from "../drafts/store";
+import { currentText, sectionColumns } from "../drive/versions";
 
 // What an officer's agent can read. Everything is the club's own (run_id null) and comes back as plain text.
 // Ids: items keep their short ref (t3, e2, f4); messages are msg_<id>; docs are Google's file id, with #<n> for one part.
@@ -166,12 +167,11 @@ export async function docById(id: string) {
   if (!file) throw new ToolError("There's no such doc in the club's Drive. Use drive_files or search to find its id.");
   return file;
 }
-const sectionColumns = { id: driveSections.id, fileId: driveSections.fileId, position: driveSections.position, heading: driveSections.heading, text: driveSections.text };
 export async function docPart(ref: string) {
   const [, id, position] = /^(.+)#(\d{1,6})$/.exec(ref) ?? [];
   if (!id) throw new ToolError(`${ref} isn't one part of a doc, like <doc id>#3`);
   const file = await docById(id);
-  const [section] = await getDb().select(sectionColumns).from(driveSections).where(and(eq(driveSections.fileId, id), eq(driveSections.position, Number(position))));
+  const [section] = await getDb().select(sectionColumns).from(driveSections).where(and(eq(driveSections.fileId, id), eq(driveSections.position, Number(position)), currentText));
   if (!section) throw new ToolError("That part of the doc is gone. Read the doc again.");
   return { file, section };
 }
@@ -179,7 +179,7 @@ export async function docPart(ref: string) {
 async function readDoc(ref: string, page: number) {
   const file = await docById(ref.replace(/#\d+$/, ""));
   const sections = ref.includes("#") ? [(await docPart(ref)).section]
-    : await getDb().select(sectionColumns).from(driveSections).where(eq(driveSections.fileId, file.id)).orderBy(asc(driveSections.position));
+    : await getDb().select(sectionColumns).from(driveSections).where(and(eq(driveSections.fileId, file.id), currentText)).orderBy(asc(driveSections.position));
   const pages: string[][] = [[]];
   let size = 0;
   for (const s of sections) {

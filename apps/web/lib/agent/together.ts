@@ -29,8 +29,8 @@ const LOGGED = 40;
 type Type = NonNullable<SearchOptions["types"]>[number];
 /** `who` made it, or it's assigned to them. `where` is its channel, repo or file. */
 type Info = { type: Type; when?: string; who: string; where: string; fits: (from: string, to: string) => boolean };
-/** Each doc section's own dates. They don't change during a run, so they're worked out once. */
-export type DocDates = Map<string, { titled: string[]; mentioned: string[]; created: Date; modified: Date; file: string; owner: string }>;
+/** Each doc section's own dates, for every version. They don't change during a run, so they're worked out once. */
+export type DocDates = Map<string, { titled: string[]; mentioned: string[]; created: Date; since: Date; until: Date | null; file: string; owner: string }>;
 
 const dayOf = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const shift = (day: string, by: number) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
@@ -39,12 +39,12 @@ const keyOf = (h: Hit) => (h.kind === "doc" ? h.doc.section.id : h.kind === "ite
 const mentions = (text: string, near: Date) => findDays(text).days.map((d) => nearest(d, near));
 
 async function readDocDates(): Promise<DocDates> {
-  const rows = await getDb().select({ id: driveSections.id, heading: driveSections.heading, text: driveSections.text, file: { name: driveFiles.name, owner: driveFiles.owner, createdTime: driveFiles.createdTime, modifiedTime: driveFiles.modifiedTime } })
+  const rows = await getDb().select({ id: driveSections.id, heading: driveSections.heading, text: driveSections.text, since: driveSections.since, until: driveSections.until, file: { name: driveFiles.name, owner: driveFiles.owner, createdTime: driveFiles.createdTime } })
     .from(driveSections).innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId)).where(isNull(driveFiles.removedAt));
   return new Map(rows.map((r) => {
     const resolve = (text: string, title: boolean) => findDays(text, title).days.map((d) => resolveDate(d, r.file)).filter((d) => d !== null);
     const heading = resolve(r.heading, true);
-    return [r.id, { titled: heading.length ? heading : resolve(r.file.name, true), mentioned: resolve(r.text, false), created: r.file.createdTime, modified: r.file.modifiedTime, file: r.file.name, owner: r.file.owner ?? "" }];
+    return [r.id, { titled: heading.length ? heading : resolve(r.file.name, true), mentioned: resolve(r.text, false), created: r.file.createdTime, since: r.since, until: r.until, file: r.file.name, owner: r.file.owner ?? "" }];
   }));
 }
 
@@ -56,8 +56,8 @@ async function describeAll(ctx: ToolContext) {
   ]);
   const out = new Map<string, Info>();
   for (const [id, d] of docs) {
-    // Docs hold today's edits, even in a replay of an earlier week.
-    const worked = [d.created, ...(d.modified <= ctx.at ? [d.modified] : [])].map(dayOf);
+    if (d.since > ctx.at || (d.until && d.until <= ctx.at)) continue; // Another version was current then.
+    const worked = [d.created, d.since].map(dayOf);
     out.set(id, {
       type: "docs", when: d.titled[0] ?? worked.at(-1), who: d.owner, where: d.file,
       // Its own date decides. Without one: a date in the text, or being worked on that week.

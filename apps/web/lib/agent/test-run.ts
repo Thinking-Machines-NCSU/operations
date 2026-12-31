@@ -25,6 +25,7 @@ import { openTopics } from "../meetings/topics";
 import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
 import { nameLinks } from "./trail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, runTool, SEARCH_WITH_OPTIONS, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
+import { sectionColumns } from "../drive/versions";
 
 /** Everything a run can replay: the Discord channels, changes to the club's Drive folder, and the club's email. */
 export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CHANNEL]: "Google Drive", [GMAIL_CHANNEL]: "Email", [LINEAR_CHANNEL]: "Linear", [GITHUB_CHANNEL]: "GitHub (background only)" };
@@ -371,7 +372,7 @@ async function loadBrief(runId: string | null, docs: DocRefs) {
   const sectionIds = entries.filter(([ref]) => ref.startsWith("d")).map(([, id]) => id);
   const rows = sectionIds.length
     ? await db
-        .select({ file: driveFiles, section: { id: driveSections.id, fileId: driveSections.fileId, position: driveSections.position, heading: driveSections.heading, text: driveSections.text } })
+        .select({ file: driveFiles, section: sectionColumns })
         .from(driveSections)
         .innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
         .where(inArray(driveSections.id, sectionIds))

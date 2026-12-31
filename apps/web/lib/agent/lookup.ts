@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, lte, sql, type AnyColumn, type SQL } from "dr
 import { getDb } from "../db";
 import type { DocHit } from "../drive/search";
 import { changesOnly } from "../drive/text";
+import { sectionColumns, textAt } from "../drive/versions";
 
 // Layer 4 of the agent's context: everything that isn't in the prompt. Plain word search in Postgres, no model calls.
 
@@ -40,7 +41,7 @@ function corpus(scope: Scope) {
       select 'doc' as kind, ${driveSections.id} as id, md5(${driveSections.text}) as same, length(${driveSections.text}) as len,
         to_tsvector('english', ${driveFiles.name} || ' ' || ${nameWords(driveFiles.name)} || ' ' || ${driveSections.heading}) as title, ${driveSections.search} as body
       from ${driveSections} join ${driveFiles} on ${driveFiles.id} = ${driveSections.fileId}
-      where ${visibleFiles(scope.at)}
+      where ${visibleFiles(scope.at)} and ${textAt(scope.at)}
       union all
       select 'message', ${captures.id}, ${captures.id}::text, length(${captures.text}),
         case ${captures.source} when 'gmail' then to_tsvector('english', ${captures.context} || ' ' || ${captures.author})
@@ -117,7 +118,7 @@ export async function withContent(rows: { kind: "doc" | "message" | "item"; id: 
   const ids = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.id);
   const docs = ids("doc").length
     ? await db
-        .select({ file: driveFiles, section: { id: driveSections.id, fileId: driveSections.fileId, position: driveSections.position, heading: driveSections.heading, text: driveSections.text } })
+        .select({ file: driveFiles, section: sectionColumns })
         .from(driveSections)
         .innerJoin(driveFiles, eq(driveFiles.id, driveSections.fileId))
         .where(inArray(driveSections.id, ids("doc")))

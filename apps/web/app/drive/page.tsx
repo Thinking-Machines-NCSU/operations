@@ -1,8 +1,9 @@
 import { driveEvents, driveFiles, driveSections, syncState } from "@operations/core";
-import { asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/admin";
 import { getDb } from "@/lib/db";
+import { currentText } from "@/lib/drive/versions";
 
 const when = (d: Date) =>
   d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -16,7 +17,7 @@ export default async function DrivePage() {
   const files = await db
     .select({ file: driveFiles, sections: sql<number>`count(${driveSections.id})::int` })
     .from(driveFiles)
-    .leftJoin(driveSections, eq(driveSections.fileId, driveFiles.id))
+    .leftJoin(driveSections, and(eq(driveSections.fileId, driveFiles.id), currentText))
     .where(isNull(driveFiles.removedAt))
     .groupBy(driveFiles.id)
     .orderBy(asc(driveFiles.path), asc(driveFiles.name));

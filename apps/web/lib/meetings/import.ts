@@ -7,6 +7,7 @@ import { meetingSchedule } from "../drive/search";
 import { removeSecrets } from "../private";
 import { pageFromDoc } from "./plan";
 import { addMeeting } from "./store";
+import { currentText } from "../drive/versions";
 
 // Brings the club doc's schedule and weekly plans in as meetings, once, for an officer to check.
 
@@ -18,7 +19,7 @@ export async function meetingsInDocs(): Promise<Found[]> {
   const fileIds = [...new Set(schedule.flatMap((m) => (m.plan ? [m.plan.file.id] : [])))];
   const events = await db.select({ item: clubItems, meetingId: meetings.id }).from(clubItems).leftJoin(meetings, eq(meetings.itemId, clubItems.id))
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), eq(clubItems.kind, "event"), inArray(clubItems.date, dates))).orderBy(sql`${clubItems.calendar} = 'members' desc nulls last`, asc(clubItems.createdAt));
-  const sections = fileIds.length ? await db.select({ fileId: driveSections.fileId, heading: driveSections.heading, text: driveSections.text }).from(driveSections).where(inArray(driveSections.fileId, fileIds)).orderBy(asc(driveSections.position)) : [];
+  const sections = fileIds.length ? await db.select({ fileId: driveSections.fileId, heading: driveSections.heading, text: driveSections.text }).from(driveSections).where(and(inArray(driveSections.fileId, fileIds), currentText)).orderBy(asc(driveSections.position)) : [];
   return schedule.map((m) => {
     const that = events.filter((e) => e.item.date === m.date), top = m.plan?.section.heading;
     // A long plan is stored in parts, and its own headings are below it.
