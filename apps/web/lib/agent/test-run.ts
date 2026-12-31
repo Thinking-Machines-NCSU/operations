@@ -140,8 +140,11 @@ const timeLabel = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: TZ, hou
 // Prompt pieces
 // ---------------------------------------------------------------------------------------------
 
+/** "Fri 2026-10-09": earlier messages can be weeks old, so a weekday alone would mislead. */
+const datedDay = (key: string) => `${weekday(key).slice(0, 3)} ${key}`;
+
 function formatMessage(ref: string, c: Capture, text = c.text) {
-  const when = c.postedAt ? `${weekday(dayKey(c.postedAt)).slice(0, 3)} ${timeLabel(c.postedAt)}` : "";
+  const when = c.postedAt ? `${datedDay(dayKey(c.postedAt))} ${timeLabel(c.postedAt)}` : "";
   return `${ref} ${c.context ?? ""} ${c.author ?? "?"} (${when}): ${quoteMail(c, text)}`;
 }
 
@@ -229,10 +232,9 @@ async function snapshot(runId: string | null, today: string, refOf?: Map<string,
 /** The date, the coming days, and which of them are meetings according to the club's own schedule. */
 async function dateHeader(at: Date, docs: DocRefs) {
   const today = dayKey(at);
-  const short = (key: string) => `${weekday(key).slice(0, 3)} ${key}`;
   const lines = [
     `It is ${weekday(today)} ${today}, ${timeLabel(at)}.`,
-    `Coming days: ${Array.from({ length: 9 }, (_, i) => short(addDays(today, i + 1))).join(", ")}.`,
+    `Coming days: ${Array.from({ length: 9 }, (_, i) => datedDay(addDays(today, i + 1))).join(", ")}.`,
   ];
   const all = await meetingSchedule(at);
   const upcoming = all.filter((m) => m.date >= today).slice(0, 4);
@@ -243,7 +245,7 @@ async function dateHeader(at: Date, docs: DocRefs) {
   lines.push(`General meetings, from “${upcoming[0]!.schedule.file.name}” (${docs.add(upcoming[0]!.schedule)}):`);
   for (const m of shown) {
     const when = m.date === today ? " (today)" : m.date < today ? " (last one)" : "";
-    lines.push(`- ${short(m.date)}${when}: ${m.topic || "no topic yet"}${m.plan ? ` [plan: ${docs.add(m.plan)}]` : ""}`);
+    lines.push(`- ${datedDay(m.date)}${when}: ${m.topic || "no topic yet"}${m.plan ? ` [plan: ${docs.add(m.plan)}]` : ""}`);
   }
   return lines.join("\n");
 }
@@ -579,7 +581,7 @@ export async function executeTestRun(runId: string) {
         const res = await callModel(batch, await briefMessages({
           header, at, docs, previous: brief, items,
           github: repoLines(githubBefore(at).filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)))),
-          messages: recent.map((r) => `[${dayKey(r.capture.postedAt!).slice(5)}] ${formatMessage(r.ref, r.capture, shortText(r.capture))}`).join("\n"),
+          messages: recent.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n"),
         }), [], { think: false });
         if (!res) return;
         const written = res.finishReason === "length" ? "" : (res.message.content ?? "").trim();
