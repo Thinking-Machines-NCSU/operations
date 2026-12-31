@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import { dueLabel, longDay, timeRange } from "./dates";
+import { dueWords, longDay, timeRange } from "./dates";
+import { DraftPanel } from "./draft/panel";
+import { StartDraft } from "./draft/start-draft";
 import { useItemDetails } from "./item-details";
 import { SourceList } from "./item-sources";
 import { useItems } from "./items";
@@ -12,10 +14,11 @@ import { Sharing } from "./sharing";
 import { Sidebar } from "./sidebar";
 import { Bar } from "./skeleton";
 
-/** The open item's sidebar, or its page if it's a meeting that has one. */
+/** The open item's sidebar. A meeting with a page and a task with a draft open wide instead. */
 export function ItemPanel({ today, onCalendar = false }: { today: string; /** Shows who can see an event, and no link to the Calendar page. */ onCalendar?: boolean }) {
-  const { openId, hasPage } = useItems();
+  const { openId, hasPage, drafts } = useItems();
   if (openId && hasPage(openId)) return <MeetingPanel key={openId} id={openId} today={today} />;
+  if (openId && drafts[openId]) return <DraftPanel key={openId} id={openId} today={today} />;
   return openId && <Panel key={openId} id={openId} today={today} onCalendar={onCalendar} />;
 }
 
@@ -37,7 +40,7 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
   const isEvent = item.kind === "event";
   const facts = [
     item.done && "Done",
-    item.date && (isEvent ? longDay(item.date) : `Due ${dueLabel(item.date, today).replace(/^(Today|Tomorrow|Late)/, (w) => w.toLowerCase())}`),
+    item.date && (isEvent ? longDay(item.date) : dueWords(item.date, today)),
     item.startTime && timeRange(item.startTime, item.endTime),
     item.location,
     item.assignee,
@@ -58,6 +61,7 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
             {item.notes ? <p className="item-notes">{item.notes}</p> : <p className="muted">No notes yet.</p>}
           </section>
         )}
+        {!isEvent && !item.done && <StartDraft id={id} />}
         {onCalendar && isEvent && <Sharing id={id} calendar={item.calendar} status={details?.sharing ?? null} onSaved={reload} />}
         <section className="sidebar-last">
           <h3>{sources && sources.length > 1 ? `Sources (${sources.length})` : "Sources"}</h3>
@@ -65,7 +69,7 @@ function Panel({ id, today, onCalendar }: { id: string; today: string; onCalenda
         </section>
       </div>
       <div className="sidebar-actions">
-        {isEvent && item.date && <StartPage id={id} date={item.date} />}
+        {isEvent && item.date && <StartPage id={id} date={item.date} calendar={item.calendar} />}
         {isEvent && item.date && !onCalendar && <Link className="button" href={`/calendar?date=${item.date}&item=${id}`}>Open in calendar</Link>}
         {!isEvent && <button type="button" className={item.done ? undefined : "primary"} onClick={() => markDone(item, !item.done)}>{item.done ? "Not done yet" : "Mark done"}</button>}
         <button type="button" onClick={() => remove(item)}>Delete</button>

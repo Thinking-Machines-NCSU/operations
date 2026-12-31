@@ -17,6 +17,7 @@ import { recentActivity } from "@/lib/activity";
 import { requireOfficer } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { meetingPlan } from "@/lib/drive/search";
+import { draftMarks } from "@/lib/drafts/marks";
 import { forBrowser } from "@/lib/item-details";
 import { withPages } from "@/lib/meetings/pages";
 import { agendaOf } from "@/lib/meetings/plan";
@@ -52,8 +53,8 @@ export default async function Home() {
   const lastDay = addDays(today, WEEK_AHEAD);
   // The club's own items only, never a test run's. Open tasks come soonest first, with undated ones last.
   // One after the other. There are only four database connections, and the top bar needs one before anything can show.
-  const comingUp = async () => ({ meeting: await nextMeeting(today), next: await firstEvent(gt(clubItems.date, lastDay)), pages: await withPages() });
-  const [items, { meeting, next, pages }, activity, jar] = await Promise.all([getDb().select().from(clubItems)
+  const comingUp = async () => ({ meeting: await nextMeeting(today), next: await firstEvent(gt(clubItems.date, lastDay)), pages: await withPages(), drafts: await draftMarks() });
+  const [items, { meeting, next, pages, drafts }, activity, jar] = await Promise.all([getDb().select().from(clubItems)
     .where(and(isNull(clubItems.runId), isNull(clubItems.deletedAt), or(
       and(eq(clubItems.kind, "task"), eq(clubItems.done, false)),
       and(eq(clubItems.kind, "event"), between(clubItems.date, addDays(today, -1), lastDay)),
@@ -63,7 +64,7 @@ export default async function Home() {
   const others = [next, meeting?.event].filter((e) => e !== undefined).filter((e, i, all) => all.findIndex((x) => x.id === e.id) === i && !items.some((x) => x.id === e.id))
     .sort((a, b) => a.date!.localeCompare(b.date!));
   return (
-    <ItemsProvider items={[...items, ...others].map(forBrowser)} pages={pages}>
+    <ItemsProvider items={[...items, ...others].map(forBrowser)} pages={pages} drafts={drafts}>
       <main className="home">
         <Week today={today} meeting={meeting?.event.id} />
         <div className="home-columns">
