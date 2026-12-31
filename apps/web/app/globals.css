@@ -180,7 +180,7 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .tasks h3 { margin: 0 0 10px; font: var(--w-heading) 16px/1.2 var(--font-body), system-ui, sans-serif; color: var(--muted); }
 .tasks .now { color: var(--text); }
 /* The only color in due soon, so it always means late. */
-.tasks .late { color: #e8202a; }
+.tasks .late { font-size: 15px; color: #e8202a; }
 /* Lighter, to be readable on the warm background. */
 .tasks .mine .late { color: var(--danger); }
 .tasks ul { list-style: none; margin: 0; padding: 0; }
@@ -192,7 +192,7 @@ main.home { flex: 1; width: 100%; max-width: 1240px; padding: 20px 32px 80px; di
 .task-role { background: none; }
 h4.task-role, div.task-role { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px 6px; font: var(--w-heading) 16px/1.3 var(--font-body), system-ui, sans-serif; }
 .task-role .muted { margin-left: auto; font: 14px var(--font-body), system-ui, sans-serif; }
-.task { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 76px; padding: 8px 18px 8px 16px; color: var(--text); text-decoration: none; }
+.task { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 76px; padding: 8px 18px 8px 16px; color: var(--text); text-decoration: none; }
 .task-roles .task { gap: 12px; min-height: 64px; }
 .tasks li + li { border-top: 1px solid var(--line); }
 /* The ends follow the panel's corners. */

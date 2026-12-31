@@ -26,7 +26,7 @@ function Due({ date, today }: { date: string | null; today: string }) {
   return (
     <span className={`task-day${date && date <= today ? " now" : ""}`}>
       <span className="sr-only">{date ? dueLabel(date, today) : "No date"}</span>
-      <span aria-hidden="true">{date && date < today ? <span className="late">{above}</span> : above}<strong>{number}</strong>{below}</span>
+      <span aria-hidden="true">{above}<strong>{number}</strong>{below}</span>
     </span>
   );
 }
@@ -41,6 +41,8 @@ function TaskRows({ rows, today, about }: { rows: Row[]; today: string; /** What
             <ItemLink item={row.task.id} id={`item-${row.task.id}`} className={`task${row.mine ? " mine" : ""}`}>
               <Due date={row.task.date} today={today} />
               <span><span className="task-title">{row.task.title}</span>{under && <span className="task-about">{under}</span>}</span>
+              {/* The date says it to screen readers. */}
+              {row.task.date && row.task.date < today && <span className="late" aria-hidden="true">Late</span>}
             </ItemLink>
           </li>
         );
