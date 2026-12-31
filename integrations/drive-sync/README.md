@@ -29,7 +29,8 @@ many of the days people edited a doc have one. It starts at August 1, or at the 
 ## Bring in the past
 
 Run `importHistory` once, after `checkHistory` looks right. It copies the older versions Google kept, and older comments and
-moves, so a test run sees each doc as it was that day. If it runs out of time it goes on by itself until the log says `Done.`
+moves, so a test run sees each doc as it was that day. If it runs out of time, or Google asks it to slow down, it
+goes on by itself until the log says `Done.` If Google refuses for most of a day, it stops with an error; run it again then.
 Days Google has no version from show the last one before them.
 
 ## Good to know

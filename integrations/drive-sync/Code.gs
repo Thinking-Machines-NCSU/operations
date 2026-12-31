@@ -11,6 +11,13 @@ const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 const FILE_FIELDS = 'id,name,mimeType,webViewLink,createdTime,modifiedTime,owners(displayName),lastModifyingUser(displayName)';
 /** Stop starting new work after this long. Google ends a run at 6 minutes. */
 const TIME_BUDGET_MS = 4 * 60 * 1000;
+/** When this run must stop waiting on Google. Every run loads the file anew, so this counts from its start. */
+const RUN_ENDS = Date.now() + TIME_BUDGET_MS;
+/** Google limits how fast old versions can be downloaded, so pause this long before each. */
+const VERSION_PAUSE_MS = 1000;
+/** How long importHistory stays away when Google refuses. Doubles each time nothing got through; 8 times is most of a day. */
+const REFUSED_WAIT_MS = 5 * 60 * 1000;
+const MAX_REFUSED = 8;
 const MAX_TEXT = 1000000;
 
 /** Run this once by hand. Checks the settings, turns on the 5-minute timer, and does the first sync. */
@@ -109,18 +116,20 @@ function checkHistory() {
 /**
  * Run this once by hand to copy the past into the app: the versions Google kept of each doc, and older comments and
  * moves. Goes back to August 1, or to the HISTORY_FROM script property, and takes one older version of each doc for
- * what it said then. If it runs out of time, it goes on by itself a minute later. Safe to run again.
+ * what it said then. If it runs out of time, it goes on by itself a minute later, or some minutes later if Google
+ * asks it to slow down. Safe to run again.
  */
 function importHistory() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(60 * 1000)) { // The regular check is busy.
-    ScriptApp.newTrigger('importHistory').timeBased().after(60 * 1000).create();
+    importAgain_(60 * 1000);
     console.log('The regular check is running. Starting by itself in a minute.');
     return;
   }
-  const started = Date.now(), store = PropertiesService.getScriptProperties(), done = JSON.parse(store.getProperty('HISTORY_DONE') || '[]');
+  const store = PropertiesService.getScriptProperties(), done = JSON.parse(store.getProperty('HISTORY_DONE') || '[]'), before = done.length;
+  let sent = 0;
   try {
-    ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'importHistory').forEach((t) => ScriptApp.deleteTrigger(t));
+    importAgain_(0);
     const from = new Date((property_('HISTORY_FROM') || '2026-08-01') + 'T04:00:00Z').toISOString();
     const files = listFolder_(folderId_()).filter((f) => !/\(responses\)/i.test(f.name));
     const docs = files.filter((f) => VERSION_TYPES[f.mimeType] && !done.includes(f.id));
@@ -130,16 +139,19 @@ function importHistory() {
       done.push('past');
       store.setProperty('HISTORY_DONE', JSON.stringify(done));
     }
-    let sent = 0, left = docs.length;
+    const outOfTime = () => Date.now() + VERSION_PAUSE_MS > RUN_ENDS;
+    let left = docs.length;
     for (const f of docs) {
-      if (Date.now() - started > TIME_BUDGET_MS) break;
+      if (outOfTime()) break;
       const all = readVersions_(f.id), first = all.filter((v) => v.modifiedTime < from).length - 1;
-      let failed = 0, plain = 0;
+      let failed = 0, plain = 0, cut = false;
       for (const v of all.slice(Math.max(0, first))) {
         if ((saved[f.id] || []).includes(new Date(v.modifiedTime).toISOString())) continue;
         const links = v.exportLinks || {}, link = links[VERSION_TYPES[f.mimeType]] || links['text/plain'];
         if (!link) { failed++; continue; }
         if (!links[VERSION_TYPES[f.mimeType]]) plain++;
+        if (outOfTime()) { cut = true; break; } // The app has the ones before this, so the next run skips them.
+        Utilities.sleep(VERSION_PAUSE_MS);
         let text;
         try {
           text = fetch_(link).getContentText('UTF-8');
@@ -152,17 +164,37 @@ function importHistory() {
           text: removePrivate_(text, f.mimeType === 'application/vnd.google-apps.presentation').slice(0, MAX_TEXT) });
         sent++;
       }
+      if (cut) break;
       if (failed || plain) console.log(f.name + ': ' + failed + ' versions could not be read, ' + plain + ' came without headings');
       done.push(f.id);
       store.setProperty('HISTORY_DONE', JSON.stringify(done));
       left--;
     }
+    if (left && !sent && done.length === before) throw Object.assign(new Error('Google was too slow'), { retryable: true });
+    importAgain_(left ? 60 * 1000 : 0);
+    store.deleteProperty('HISTORY_REFUSED');
+    if (!left) store.deleteProperty('HISTORY_DONE');
     console.log(sent + ' versions copied. ' + (left ? left + ' docs left; going on by itself in a minute.' : 'Done.'));
-    if (left) ScriptApp.newTrigger('importHistory').timeBased().after(60 * 1000).create();
-    else store.deleteProperty('HISTORY_DONE');
+  } catch (e) {
+    if (!e.retryable) throw e;
+    const refused = sent || done.length > before ? 0 : Number(property_('HISTORY_REFUSED')); // Times in a row that nothing got through.
+    if (refused >= MAX_REFUSED) {
+      store.deleteProperty('HISTORY_REFUSED');
+      throw new Error('Stopped: nothing got through in ' + (refused + 1) + ' tries (' + e.message + '). What was copied is saved. Run importHistory again tomorrow.');
+    }
+    const wait = Math.max(REFUSED_WAIT_MS * Math.pow(2, refused), e.waitMs || 0);
+    importAgain_(wait);
+    store.setProperty('HISTORY_REFUSED', String(refused + 1));
+    console.log(sent + ' versions copied, then a break: ' + e.message + '. Going on by itself in about ' + Math.ceil(wait / 60000) + ' minutes. Nothing for you to do.');
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Runs importHistory again after a wait, or not at all if 0. Replaces any earlier timer for it, so there is never more than one. */
+function importAgain_(wait) {
+  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'importHistory').forEach((t) => ScriptApp.deleteTrigger(t));
+  if (wait) ScriptApp.newTrigger('importHistory').timeBased().after(wait).create();
 }
 
 /** What each kind of file is copied as. The same as in exportText_. */
@@ -425,7 +457,7 @@ function app_(body) {
     muteHttpExceptions: true,
     followRedirects: false, // Never carry the secret to another address.
   });
-  if (res.getResponseCode() !== 200) throw new Error('The app answered ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  if (res.getResponseCode() !== 200) throw new Error('The app answered ' + res.getResponseCode() + ': ' + reason_(res).slice(0, 200));
   return JSON.parse(res.getContentText());
 }
 
@@ -435,6 +467,7 @@ function google_(url, body, optional) {
   return res && JSON.parse(res.getContentText());
 }
 
+/** Retries for up to about a minute and a half when Google is busy or asks to slow down, but never waits past RUN_ENDS. */
 function fetch_(url, body, optional) {
   for (let attempt = 0; ; attempt++) {
     const res = UrlFetchApp.fetch(url, {
@@ -446,12 +479,29 @@ function fetch_(url, body, optional) {
     const code = res.getResponseCode();
     if (code === 200) return res;
     if (optional && code === 404) return null;
-    const text = res.getContentText().slice(0, 300);
-    const retryable = code === 429 || code >= 500 || (code === 403 && /rateLimit/i.test(text));
-    if (retryable && attempt < 3) {
-      Utilities.sleep(1000 * Math.pow(2, attempt));
+    const retryable = code === 429 || code >= 500 || (code === 403 && /rate_?limit/i.test(res.getContentText()));
+    const waitMs = retryable ? retryAfter_(res) : 0;
+    const pause = Math.max(1000 * Math.pow(2, attempt) * (1 + Math.random() / 2), waitMs);
+    if (retryable && attempt < 6 && Date.now() + pause < RUN_ENDS) {
+      Utilities.sleep(pause);
       continue;
     }
-    throw Object.assign(new Error('Google answered ' + code + ': ' + text), { retryable });
+    throw Object.assign(new Error('Google answered ' + code + ': ' + reason_(res)), { retryable, waitMs });
   }
+}
+
+/** How long the answer asks us to wait, in ms: its Retry-After header is seconds or a date. At most a day. */
+function retryAfter_(res) {
+  const headers = res.getHeaders(), name = Object.keys(headers).find((k) => k.toLowerCase() === 'retry-after');
+  const value = name ? String(headers[name]) : '';
+  const ms = /^\d+$/.test(value) ? value * 1000 : Date.parse(value) - Date.now();
+  return Math.min(Math.max(ms || 0, 0), 24 * 60 * 60 * 1000);
+}
+
+/** Why a request failed, short enough for the log. Web pages are left out. */
+function reason_(res) {
+  const code = res.getResponseCode(), text = res.getContentText().trim();
+  if (code === 429) return 'too many requests';
+  if (text && !text.startsWith('<')) return text.slice(0, 300);
+  return { 401: 'not signed in', 403: 'not allowed', 404: 'not found' }[code] || (code >= 500 ? 'a temporary problem' : 'no reason given');
 }
