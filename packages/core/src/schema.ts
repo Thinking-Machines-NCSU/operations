@@ -281,6 +281,8 @@ export const testRuns = pgTable("test_runs", {
   search: text("search", { enum: RUN_SEARCHES }).notNull().default("words"),
   /** Shared by two runs of the same dates that are being compared. */
   pairId: uuid("pair_id"),
+  /** Part of the week-by-week replay on /deploy. */
+  deploy: boolean("deploy").notNull().default(false),
   /** The test run it goes on from. It started with a copy of everything that one ended with. */
   afterId: uuid("after_id").references((): AnyPgColumn => testRuns.id, { onDelete: "set null" }),
   /** Batches finished so far, so a paused run can go on from there. */

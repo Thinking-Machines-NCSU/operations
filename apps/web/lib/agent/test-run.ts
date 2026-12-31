@@ -303,13 +303,13 @@ async function officerList() {
 // ---------------------------------------------------------------------------------------------
 
 /** Starts a run, or returns null if one is already going. Only one at a time, so a repeated submit can't pay twice. */
-export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean; search?: RunSearch; compare?: boolean }) {
+export async function createTestRun(opts: { channelIds: string[]; fromDate: string; toDate: string; officerId: string; live?: boolean; deploy?: boolean; search?: RunSearch; compare?: boolean }) {
   const model = llmConfig().model;
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('test_runs:start'))`);
     const [active] = await tx.select({ id: testRuns.id }).from(testRuns).where(eq(testRuns.status, "running")).limit(1);
     if (active) return null;
-    const values = { model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, live: opts.live ?? false, createdById: opts.officerId };
+    const values = { model, channelIds: opts.channelIds, fromDate: opts.fromDate, toDate: opts.toDate, live: opts.live ?? false, deploy: opts.deploy ?? false, createdById: opts.officerId };
     const pairId = opts.compare ? randomUUID() : null;
     return tx.insert(testRuns).values(opts.compare ? SEARCH_MODES.map((search) => ({ ...values, search, pairId })) : [{ ...values, search: opts.search ?? "words" }]).returning();
   });

@@ -43,6 +43,14 @@ main.wide { max-width: 1200px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .weeks { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 14px 0; }
 .weeks p { margin: 0; flex-basis: 100%; }
+.weeks h2 { margin: 0; flex-basis: 100%; font-size: 18px; }
+.ready { margin: 0; }
+.ready > div { display: grid; grid-template-columns: 210px 1fr; gap: 4px 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.ready dd { margin: 0; }
+.lessons { padding-left: 18px; }
+.lessons li { margin: 6px 0; }
+.lessons .status { margin-left: 6px; }
+@media (max-width: 640px) { .ready > div { grid-template-columns: 1fr; } }
 .run-form { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; margin: 16px 0 24px; }
 .run-form fieldset { border: none; padding: 0; margin: 0; display: flex; gap: 12px; }
 .run-form legend { font-size: 13px; color: var(--muted); margin-bottom: 4px; }

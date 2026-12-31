@@ -14,6 +14,7 @@ export function ClubItemRow({ item, sources, children }: { item: ClubItem; sourc
   const meta = [
     item.kind === "task" && item.date && `due ${item.date}`,
     item.kind === "event" && item.date && `${item.date}${item.startTime ? ` ${item.startTime}${item.endTime ? `–${item.endTime}` : ""}` : ""}`,
+    item.kind === "event" && item.calendar && `${item.calendar}’ calendar`,
     item.location,
     item.role && ROLE_LABELS[item.role],
     item.assignee,

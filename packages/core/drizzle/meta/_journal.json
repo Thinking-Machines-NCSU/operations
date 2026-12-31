@@ -141,6 +141,13 @@
       "when": 1798753833532,
       "tag": "0019_next_week",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798754618834,
+      "tag": "0020_deploy",
+      "breakpoints": true
     }
   ]
 }

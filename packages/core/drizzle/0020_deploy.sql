@@ -1,0 +1,1 @@
+ALTER TABLE "test_runs" ADD COLUMN "deploy" boolean DEFAULT false NOT NULL;

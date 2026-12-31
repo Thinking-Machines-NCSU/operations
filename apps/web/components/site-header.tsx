@@ -28,6 +28,7 @@ export async function SiteHeader({ officer }: { officer: Officer }) {
             <div className="muted small">{officer.name}</div>
             {officer.isAdmin && <ViewAsPicker role={role} />}
             <Link href="/account">Your account</Link>
+            {officer.isAdmin && !role && <Link href="/deploy">Deploy</Link>}
             {officer.isAdmin && !role && <Link href="/test">Test runs</Link>}
             {officer.isAdmin && !role && <Link href="/drive">Drive sync</Link>}
             <form action={`${BASE_PATH}/auth/signout`} method="post"><button type="submit">Sign out</button></form>

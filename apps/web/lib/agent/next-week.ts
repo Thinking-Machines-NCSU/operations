@@ -27,7 +27,7 @@ export async function createNextWeek(runId: string, officerId: string) {
     const [run] = await tx.select().from(testRuns).where(eq(testRuns.id, runId));
     const week = run && nextWeek(run);
     if (active || !week) return null;
-    const [next] = await tx.insert(testRuns).values({ model: run.model, channelIds: run.channelIds, search: run.search, fromDate: week.from, toDate: week.to, afterId: run.id, createdById: officerId }).returning({ id: testRuns.id });
+    const [next] = await tx.insert(testRuns).values({ model: run.model, channelIds: run.channelIds, search: run.search, deploy: run.deploy, fromDate: week.from, toDate: week.to, afterId: run.id, createdById: officerId }).returning({ id: testRuns.id });
     await copy(tx, run.id, next!.id);
     return next!;
   });
