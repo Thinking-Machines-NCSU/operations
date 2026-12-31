@@ -5,12 +5,12 @@ import type { Actor } from "../activity";
 import { getDb } from "../db";
 import { meetingSchedule } from "../drive/search";
 import { removeSecrets } from "../private";
-import { splitPlan } from "./split";
+import { pageFromDoc } from "./plan";
 import { addMeeting } from "./store";
 
 // Brings the club doc's schedule and weekly plans in as meetings, once, for an officer to check.
 
-export type Found = { date: string; topic: string; doc: string; docUrl: string | null; agenda: ReturnType<typeof splitPlan>["agenda"]; notes: string; /** The event that day it goes with. */ event: { ref: string; title: string } | null; here: boolean };
+export type Found = { date: string; topic: string; doc: string; docUrl: string | null; body: string; /** The event that day it goes with. */ event: { ref: string; title: string } | null; here: boolean };
 
 export async function meetingsInDocs(): Promise<Found[]> {
   const db = getDb(), schedule = await meetingSchedule(new Date()), dates = schedule.map((m) => m.date);
@@ -31,7 +31,7 @@ export async function meetingsInDocs(): Promise<Found[]> {
     }).join("\n");
     const match = that.find((e) => e.item.calendar === "members") ?? that.find((e) => /meeting/i.test(e.item.title) && !/officer/i.test(e.item.title));
     return {
-      date: m.date, topic: m.topic, doc: (m.plan ?? m.schedule).file.name, docUrl: (m.plan ?? m.schedule).file.url, ...splitPlan(removeSecrets(text)),
+      date: m.date, topic: m.topic, doc: (m.plan ?? m.schedule).file.name, docUrl: (m.plan ?? m.schedule).file.url, body: pageFromDoc(removeSecrets(text)),
       event: match ? { ref: match.item.ref, title: match.item.title } : null, here: that.some((e) => e.meetingId),
     };
   });
@@ -45,7 +45,7 @@ export async function bringIn(by: Extract<Actor, { kind: "officer" }>, dates: st
     // A second click waits here, then finds them already added.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('meetings:import'))`);
     const there = new Set((await tx.select({ date: clubItems.date }).from(meetings).innerJoin(clubItems, eq(clubItems.id, meetings.itemId)).where(isNull(clubItems.deletedAt))).map((r) => r.date));
-    for (const f of chosen) if (!there.has(f.date)) await addMeeting(by, { date: f.date, topic: f.topic || null, eventRef: f.event?.ref, calendar: null, agenda: f.agenda, notes: f.notes, docUrl: f.docUrl, withTasks: false, today }, undefined, tx);
+    for (const f of chosen) if (!there.has(f.date)) await addMeeting(by, { date: f.date, topic: f.topic || null, eventRef: f.event?.ref, calendar: null, body: f.body || undefined, docUrl: f.docUrl, withTasks: false, today }, undefined, tx);
   });
   return chosen.length;
 }

@@ -1,5 +1,5 @@
 {
-  "id": "1cf51d06-e759-45de-a798-095da0b97363",
+  "id": "4d6952f5-938b-4283-9214-58a564802e3b",
   "prevId": "bfe9db99-569d-4c0d-92d9-d652972d1cf7",
   "version": "7",
   "dialect": "postgresql",
@@ -1497,15 +1497,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "agenda": {
-          "name": "agenda",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "notes": {
-          "name": "notes",
+        "body": {
+          "name": "body",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

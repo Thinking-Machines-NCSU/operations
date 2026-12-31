@@ -1,15 +1,19 @@
 import "server-only";
-import { clubItems, meetingEdits, meetings, officers, type AgendaRow, type ClubItem, type Meeting, type MeetingDetails, type MeetingPart } from "@operations/core";
+import { clubItems, meetingEdits, meetings, officers, type ClubItem, type Meeting, type MeetingDetails, type MeetingPart } from "@operations/core";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { logActivity, saveChange, saveNew, type Actor, type Tx } from "../activity";
 import { getDb } from "../db";
 import { removeSecrets } from "../private";
-import { agendaVersion, usualTasks, versionOf } from "./plan";
+import { STARTER, usualTasks, versionOf } from "./plan";
 
 // Reads and changes meetings. The page and officers' agents both go through here, so both get the same checks, history and undo.
 
+/** secret: holds a login. changed: someone else saved first. gone: deleted. invalid: anything else to fix. */
+export type MeetingProblem = "secret" | "changed" | "gone" | "invalid";
 /** Something the officer or their agent can fix. The message is shown to them. */
-export class MeetingError extends Error {}
+export class MeetingError extends Error {
+  constructor(message: string, readonly code: MeetingProblem = "invalid", /** The page as it is now, if someone else changed it. */ readonly now?: { body: string; version: string }) { super(message); }
+}
 export type MeetingRow = { event: ClubItem; meeting: Meeting };
 type By = Extract<Actor, { kind: "officer" }>;
 
@@ -19,8 +23,10 @@ const rows = () => getDb().select({ event: clubItems, meeting: meetings }).from(
 export const listMeetings = (o: { from?: string; to?: string } = {}): Promise<MeetingRow[]> =>
   rows().where(and(own, o.from ? gte(clubItems.date, o.from) : undefined, o.to ? lte(clubItems.date, o.to) : undefined)).orderBy(asc(clubItems.date), sql`${clubItems.startTime} asc nulls first`);
 
+/** By the event's ref (e12) or its id. */
+const called = (ref: string) => (/^[0-9a-f-]{36}$/.test(ref) ? eq(clubItems.id, ref) : eq(clubItems.ref, ref));
 export async function findMeeting(ref: string): Promise<MeetingRow | null> {
-  const [row] = /^e\d{1,9}$/.test(ref) ? await rows().where(and(own, eq(clubItems.ref, ref))) : [];
+  const [row] = await rows().where(and(own, called(ref)));
   return row ?? null;
 }
 /** The next one that isn't over. `now` is HH:MM. */
@@ -42,44 +48,41 @@ export const meetingHistory = (meetingId: string) =>
   getDb().select({ ...getTableColumns(meetingEdits), who: officers.name }).from(meetingEdits).leftJoin(officers, eq(officers.id, meetingEdits.officerId))
     .where(eq(meetingEdits.meetingId, meetingId)).orderBy(desc(meetingEdits.at), desc(meetingEdits.id)).limit(50);
 
-const MAX = { topic: 200, lead: 200, notes: 50_000, rows: 40, time: 30, title: 200, detail: 1000, person: 200 };
+const MAX_BODY = 60_000;
 const tidy = (s: string | null | undefined, max: number, what: string) => {
   const t = s?.replace(/\s+/g, " ").trim() || null;
   if (t && t.length > max) throw new MeetingError(`${what} is too long (${max} characters at most).`);
   return t;
 };
 function noSecrets(...texts: (string | null | undefined)[]) {
-  if (texts.some((t) => t && removeSecrets(t) !== t)) throw new MeetingError("Not saved: that looks like it has a password, code, key or sign-in link in it. Leave that part out and try again.");
+  if (texts.some((t) => t && removeSecrets(t) !== t)) throw new MeetingError("Not saved: that looks like it has a password, code, key or sign-in link in it. Take that part out to save the rest.", "secret");
 }
-export function tidyAgenda(given: Partial<AgendaRow>[]): AgendaRow[] {
-  if (given.length > MAX.rows) throw new MeetingError(`An agenda can have ${MAX.rows} rows at most.`);
-  return given.flatMap((r) => {
-    const row = { time: tidy(r.time, MAX.time, "A time"), title: tidy(r.title, MAX.title, "A title") ?? "", detail: tidy(r.detail, MAX.detail, "A detail"), person: tidy(r.person, MAX.person, "A name") };
-    if (!row.title && (row.time || row.detail || row.person)) throw new MeetingError("Every agenda row needs a title.");
-    return row.title ? [row] : [];
-  });
+/** Only line endings are touched: anything else would move the text under someone who's typing. */
+function checkBody(s: string) {
+  const body = s.replace(/\r\n?/g, "\n");
+  if (body.length > MAX_BODY) throw new MeetingError("The page is too long. Put some of it in a club doc and link it.");
+  noSecrets(body);
+  return body;
 }
-const tidyNotes = (s: string) => {
-  const t = s.replace(/\r\n?/g, "\n").trim();
-  if (t.length > MAX.notes) throw new MeetingError("The notes are too long. Put the rest in a club doc and link it.");
-  return t;
-};
-
-const TAKEN = "Someone else changed this part since you opened it, so nothing was saved. Look at how it is now, then make your change again.";
 
 /** The meeting as it is now, held until the change is saved. */
 async function hold(tx: Tx, ref: string): Promise<MeetingRow> {
-  const [event] = await tx.select().from(clubItems).where(and(own, eq(clubItems.ref, ref))).for("update");
+  const [event] = await tx.select().from(clubItems).where(and(own, called(ref))).for("update");
   const [meeting] = event ? await tx.select().from(meetings).where(eq(meetings.itemId, event.id)).for("update") : [];
-  if (!event || !meeting) throw new MeetingError(`There's no meeting ${ref}.`);
+  if (!event || !meeting) throw new MeetingError(`There's no meeting ${ref}. It may have been deleted.`, "gone");
   return { event, meeting };
 }
-async function savePart(tx: Tx, by: By, { event, meeting }: MeetingRow, part: MeetingPart, set: Partial<Pick<Meeting, "topic" | "lead" | "agenda" | "notes">>) {
-  const before = part === "details" ? { topic: meeting.topic, lead: meeting.lead } : meeting[part];
+/** Autosave writes every few seconds. One person's saves this close together are one change in the history. */
+const ONE_EDIT_MS = 10 * 60_000;
+
+async function savePart(tx: Tx, by: By, { event, meeting }: MeetingRow, part: MeetingPart, set: Partial<Pick<Meeting, "topic" | "lead" | "body">>) {
   const now = new Date();
-  await tx.insert(meetingEdits).values({ meetingId: meeting.id, officerId: by.id, via: by.via, part, before, at: now });
   await tx.update(meetings).set({ ...set, updatedAt: now }).where(eq(meetings.id, meeting.id));
-  await logActivity(tx, by, "changed", { itemId: event.id }, part === "details" ? "topic or lead updated" : `${part} updated`);
+  const [last] = await tx.select().from(meetingEdits).where(eq(meetingEdits.meetingId, meeting.id)).orderBy(desc(meetingEdits.at), desc(meetingEdits.id)).limit(1);
+  // It already holds how things were before they started, and the Timeline has it.
+  if (last && last.part === part && last.officerId === by.id && last.via === (by.via ?? null) && now.getTime() - last.at.getTime() < ONE_EDIT_MS) return;
+  await tx.insert(meetingEdits).values({ meetingId: meeting.id, officerId: by.id, via: by.via, part, before: part === "details" ? { topic: meeting.topic, lead: meeting.lead } : meeting.body, at: now });
+  await logActivity(tx, by, "changed", { itemId: event.id }, part === "details" ? "topic or lead updated" : "page updated");
 }
 
 /** Meetings are named after their topic unless someone named them. */
@@ -96,7 +99,7 @@ export async function saveDetails(by: By, ref: string, given: Partial<MeetingDet
   noSecrets(given.topic, given.lead, given.title, given.location);
   return getDb().transaction(async (tx) => {
     const row = await hold(tx, ref), { event, meeting } = row;
-    const topic = given.topic === undefined ? meeting.topic : tidy(given.topic, MAX.topic, "The topic"), lead = given.lead === undefined ? meeting.lead : tidy(given.lead, MAX.lead, "The lead");
+    const topic = given.topic === undefined ? meeting.topic : tidy(given.topic, 200, "The topic"), lead = given.lead === undefined ? meeting.lead : tidy(given.lead, 200, "The lead");
     const { title, date, startTime, endTime, location } = given;
     const set: EventFields = Object.fromEntries(Object.entries({ title, date, startTime, endTime, location: location === undefined ? undefined : tidy(location, 200, "The room") }).filter(([k, v]) => v !== undefined && v !== event[k as keyof EventFields]));
     if (set.title === undefined && topic && topic !== meeting.topic && event.title === nameFor(meeting.topic ?? "")) set.title = nameFor(topic);
@@ -111,27 +114,19 @@ export async function saveDetails(by: By, ref: string, given: Partial<MeetingDet
   });
 }
 
-export async function saveAgenda(by: By, ref: string, version: string, given: Partial<AgendaRow>[]) {
-  const agenda = tidyAgenda(given);
-  noSecrets(...agenda.flatMap((r) => [r.title, r.detail, r.person]));
-  await getDb().transaction(async (tx) => {
-    const row = await hold(tx, ref), now = agendaVersion(row.meeting.agenda);
-    if (now === agendaVersion(agenda)) return;
-    if (now !== version) throw new MeetingError(TAKEN);
-    await savePart(tx, by, row, "agenda", { agenda });
-  });
-}
+/** Saves the page if it's still the version they started from. Returns the new version. */
+export const saveBody = (by: By, ref: string, version: string, body: string) => changeBody(by, ref, (now) => {
+  // Their own save that got through although they never heard back.
+  if (now !== body && versionOf(now) !== version) throw new MeetingError("Someone else changed this page since you opened it.", "changed", { body: now, version: versionOf(now) });
+  return body;
+});
 
-/** Replaces the notes, or adds to the end, which can't lose anyone's words and so needs no version. */
-export async function saveNotes(by: By, ref: string, text: string, how: { version: string } | "add") {
-  const given = tidyNotes(text);
-  noSecrets(given);
-  await getDb().transaction(async (tx) => {
-    const row = await hold(tx, ref), old = row.meeting.notes;
-    const notes = how === "add" ? tidyNotes(`${old}\n\n${given}`) : given;
-    if (notes === old) return;
-    if (how !== "add" && versionOf(old) !== how.version) throw new MeetingError(TAKEN);
-    await savePart(tx, by, row, "notes", { notes });
+/** Works out the new page from how it is now, so nobody's words can be lost in between. */
+export async function changeBody(by: By, ref: string, change: (now: string) => string) {
+  return getDb().transaction(async (tx) => {
+    const row = await hold(tx, ref), body = checkBody(change(row.meeting.body));
+    if (body !== row.meeting.body) await savePart(tx, by, row, "body", { body });
+    return versionOf(body);
   });
 }
 
@@ -141,7 +136,7 @@ export async function putBack(by: By, ref: string, editId: string) {
     const row = await hold(tx, ref);
     const [edit] = await tx.select().from(meetingEdits).where(and(eq(meetingEdits.id, editId), eq(meetingEdits.meetingId, row.meeting.id)));
     if (!edit) throw new MeetingError("That change isn't part of this meeting.");
-    await savePart(tx, by, row, edit.part, edit.part === "details" ? (edit.before as MeetingDetails) : { [edit.part]: edit.before });
+    await savePart(tx, by, row, edit.part, edit.part === "details" ? (edit.before as MeetingDetails) : { body: edit.before as string });
   });
 }
 
@@ -157,18 +152,19 @@ export type NewMeeting = EventFields & Partial<MeetingDetails> & {
   /** The event it's for. Without one, a new event is added. */
   eventRef?: string;
   calendar: ClubItem["calendar"];
-  agenda?: Partial<AgendaRow>[]; notes?: string; docUrl?: string | null; withTasks: boolean; today: string;
+  /** The page, in markdown. */
+  body?: string; docUrl?: string | null; withTasks: boolean; today: string;
 };
 
 /** Plans a meeting: for an event that's already there, or a new one. */
 export async function addMeeting(by: By, m: NewMeeting, sourceId?: (tx: Tx) => Promise<string>, inside?: Tx): Promise<string> {
-  const topic = tidy(m.topic, MAX.topic, "The topic"), lead = tidy(m.lead, MAX.lead, "The lead"), location = tidy(m.location, 200, "The room"), agenda = tidyAgenda(m.agenda ?? []), notes = tidyNotes(m.notes ?? "");
-  noSecrets(topic, lead, m.title, location, notes, ...agenda.flatMap((r) => [r.title, r.detail, r.person]));
+  const topic = tidy(m.topic, 200, "The topic"), lead = tidy(m.lead, 200, "The lead"), location = tidy(m.location, 200, "The room"), body = checkBody(m.body ?? STARTER);
+  noSecrets(topic, lead, m.title, location);
   const work = async (tx: Tx) => {
     const refs = await nextRef(tx, "event"), source = sourceId ? [await sourceId(tx)] : [];
     let event: ClubItem | undefined;
     if (m.eventRef) {
-      [event] = await tx.select().from(clubItems).where(and(own, eq(clubItems.ref, m.eventRef))).for("update");
+      [event] = await tx.select().from(clubItems).where(and(own, called(m.eventRef))).for("update");
       if (!event) throw new MeetingError(`There's no event ${m.eventRef}.`);
       const [taken] = await tx.select({ id: meetings.id }).from(meetings).where(eq(meetings.itemId, event.id));
       if (taken) throw new MeetingError(`${m.eventRef} already has a meeting plan.`);
@@ -179,7 +175,7 @@ export async function addMeeting(by: By, m: NewMeeting, sourceId?: (tx: Tx) => P
       checkTimes({ startTime: m.startTime ?? null, endTime: m.endTime ?? null });
       event = await saveNew(tx, by, { kind: "event", ref: refs.ref(), title: m.title ?? (topic ? nameFor(topic) : "Club meeting"), date: m.date, startTime: m.startTime, endTime: m.endTime, location, calendar: m.calendar, sourceIds: source });
     }
-    const [meeting] = await tx.insert(meetings).values({ itemId: event.id, topic, lead, agenda, notes, docUrl: m.docUrl }).returning();
+    const [meeting] = await tx.insert(meetings).values({ itemId: event.id, topic, lead, body, docUrl: m.docUrl }).returning();
     if (m.withTasks) await saveUsualTasks(tx, by, { event, meeting: meeting! }, m.today, source);
     return event.ref;
   };

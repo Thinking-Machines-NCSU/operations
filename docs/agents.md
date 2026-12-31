@@ -1,6 +1,6 @@
 # Connecting your own agent
 
-Officers can connect Claude, ChatGPT or another agent that supports MCP with sign-in. It can read the club's Drive, messages, emails, tasks and calendar, and add or change tasks, events and memories. Its changes show up in the Timeline as "Zach + Claude". It can't send email or publish to members.
+Officers can connect Claude, ChatGPT or another agent that supports MCP with sign-in. It can read the club's Drive, messages, emails, tasks and calendar, and plan meetings, and add or change tasks, events and memories. Its changes show up in the Timeline as "Zach + Claude". It can't send email or publish to members.
 
 **Address:** `https://www.thinkingmachinesncsu.org/ops/api/mcp`
 
@@ -19,6 +19,15 @@ In Supabase, Authentication → OAuth Server:
 ## How it's built
 
 `apps/web/lib/mcp`: `auth.ts` checks the token, `read.ts` and `write.ts` do the work, `server.ts` lists the tools and tells agents how the club organizes things. A token made for an agent only works at the address above, never for the app itself.
+
+## Meetings
+
+A meeting is a calendar event plus a row in `meetings`: its topic, who leads it, and its page in markdown. It uses the event's ref (`e12`). Work for it is ordinary tasks with `meeting_id` set.
+
+- `lib/meetings/plan.ts`: reads the agenda out of the page, says what's not ready, and lists the usual tasks. `guide.ts` is how the club plans meetings, given to every agent.
+- `lib/meetings/store.ts`: every change, from the app or an agent. It refuses a save over someone else's, and refuses logins. `meeting_edits` keeps how each part was before, so it can be put back.
+- `/api/meetings`: what the page in the app uses. `lib/meetings/view.ts` has the shapes.
+- `/meetings/import`: brings the club doc's schedule and weekly plans in, for an admin to check first. After that the app has the real copy.
 
 ## Vector search and comparing runs
 

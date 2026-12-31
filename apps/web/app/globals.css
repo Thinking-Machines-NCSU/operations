@@ -577,3 +577,7 @@ a.chat-title:hover { text-decoration: underline; }
 .verdict { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
 .verdict.used, .verdict.led { color: var(--accent); border-color: var(--accent); }
 .verdict.refused { color: var(--danger); }
+/* Bringing in meetings from the club docs */
+.meeting-found { margin: 0 0 10px; }
+.meeting-found p { margin: 6px 0 0; }
+.meeting-found pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }

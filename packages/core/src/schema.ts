@@ -341,9 +341,7 @@ export const clubItems = pgTable(
   (t) => [unique("club_items_run_ref_uq").on(t.runId, t.ref).nullsNotDistinct(), index("club_items_meeting_idx").on(t.meetingId)],
 ).enableRLS();
 
-/** `time` is as people write it: "6:45" or "6:45-7:15". */
-export type AgendaRow = { time: string | null; title: string; detail: string | null; person: string | null };
-export type MeetingPart = "details" | "agenda" | "notes";
+export type MeetingPart = "details" | "body";
 export type MeetingDetails = { topic: string | null; lead: string | null };
 
 /** What's planned for one of the club's events. The event has its name, date, time and place, and its ref (e12) names the meeting too. */
@@ -353,9 +351,8 @@ export const meetings = pgTable("meetings", {
   topic: text("topic"),
   /** Who's leading it, as people write it: "Zach and Owen". */
   lead: text("lead"),
-  agenda: jsonb("agenda").$type<AgendaRow[]>().notNull().default([]),
-  /** Markdown. */
-  notes: text("notes").notNull().default(""),
+  /** The page itself, in markdown, agenda included. Its tasks are items of their own. */
+  body: text("body").notNull().default(""),
   /** The club doc it was brought in from. */
   docUrl: text("doc_url"),
   ...timestamps,
@@ -367,12 +364,13 @@ export const meetingEdits = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     meetingId: uuid("meeting_id").notNull().references(() => meetings.id, { onDelete: "cascade" }),
+    /** When it began: saves by the same person soon after are part of it. */
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
     officerId: uuid("officer_id").references(() => officers.id, { onDelete: "set null" }),
     /** The officer's own agent, like "Claude", when it made the change for them. */
     via: text("via"),
     part: text("part").$type<MeetingPart>().notNull(),
-    before: jsonb("before").$type<MeetingDetails | AgendaRow[] | string>().notNull(),
+    before: jsonb("before").$type<MeetingDetails | string>().notNull(),
   },
   (t) => [index("meeting_edits_meeting_idx").on(t.meetingId, t.at)],
 ).enableRLS();

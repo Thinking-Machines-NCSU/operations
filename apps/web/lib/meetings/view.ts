@@ -1,0 +1,26 @@
+import type { MeetingDetails } from "@operations/core";
+import type { Item } from "@/components/items";
+import type { AgendaItem } from "../drive/agenda";
+import type { MeetingProblem } from "./store";
+
+// What the browser and /api/meetings say to each other. Types only.
+
+/** GET /api/meetings/<ref or event id>. Every change but a page save answers with this too. */
+export type MeetingView = MeetingDetails & {
+  ref: string;
+  /** Its name, day, time and place. */
+  event: Item;
+  /** Markdown. Raw HTML in it is text. */
+  body: string;
+  version: string;
+  /** Read out of the page. */
+  agenda: AgendaItem[];
+  docUrl: string | null;
+  tasks: (Item & { ref: string })[];
+  notReady: string[];
+  history: { id: string; at: string; who: string; via: string | null; part: "details" | "body" }[];
+};
+/** PUT { body, version } saves the page. */
+export type PageSaved = { version: string };
+/** `now` comes with "changed": the page as someone else left it. */
+export type MeetingFailure = { error: string; code: MeetingProblem | "signed_out" | "failed"; now?: { body: string; version: string } };

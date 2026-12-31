@@ -1,16 +1,21 @@
 /** How the club plans a meeting. Every agent gets this when it plans one, so they all come out alike. */
 export const MEETING_GUIDE = `# How we plan a meeting
 
-What goes where
+Not on the page, because the app keeps track of them
 - Topic: a few words, like "Engrams". Not a sentence.
 - Lead: who runs it, by the names in club_overview.
-- Agenda: what happens, in order. One row per thing, with its time ("6:45-7:15"), a short title ("Workshop"), who does it, and a detail only if the title isn't enough. Rows shouldn't overlap or run past the end of the meeting.
-- Tasks: anything someone has to do before or after. Always real tasks under the meeting, never lines in the notes, so they can be assigned, finished and noticed when late.
-- Notes: everything else, in markdown. Before: what we're covering and why, links to docs and slides, open questions. After: what happened, what was decided, what to do differently. Use ## headings and short bullets.
+- Date, time and room.
+- Tasks: anything someone has to do, before or after. Always real tasks with this meeting set, so they can be assigned, finished and noticed when late. Never a to-do list on the page.
+
+The page, in markdown, with these sections in this order
+1. ## Agenda: a table with the columns Time, Type and Description. One row per thing, in order: a time like 6:45-7:15, a short name like Workshop, and what happens with who does it. Rows don't overlap or run past the end.
+2. ## What we're covering: the ideas and why they matter to members, with links to the docs, papers and slides.
+3. ## Notes: open questions before. Afterwards, what happened, what was decided and what to do differently.
+Add other sections if a meeting needs them. Use ### inside a section, short bullets, and no HTML. The app reads the agenda from its section, so keep that name.
 
 How to do it
-- Read the club's docs on the topic and the last meeting or two first, so it fits what's been covered and follows the same shape.
+- First read the club's docs on the topic and the last meeting or two, so it fits what's been covered and follows the same shape.
 - Plan with what you know. Leave out a name, time or room you weren't told or couldn't find, and tell the officer what's missing. Never make one up.
-- A new meeting starts with the usual tasks. Assign the ones you know the owner of, and delete the ones it doesn't need.
+- A new meeting starts with the usual tasks. Assign the ones whose owner you know, and delete the ones it doesn't need.
 - Change only the part you were asked about. Other officers and their agents write here too.
-- If you learn a decision or a fact that matters beyond this meeting, remember it as well.`;
+- If a decision or fact matters beyond this meeting, remember it as well.`;

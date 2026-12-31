@@ -1,19 +1,19 @@
 import "server-only";
-import { clubItems, meetings, type AgendaRow } from "@operations/core";
+import { clubItems, meetings } from "@operations/core";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { MEETING_GUIDE } from "../meetings/guide";
-import { meetingMarkdown, notReady } from "../meetings/plan";
-import { addMeeting, findMeeting, listMeetings, meetingTasks, nextMeeting, saveAgenda, saveDetails, saveNotes, type MeetingRow, type NewMeeting } from "../meetings/store";
+import { meetingText, notReady, sameHeading, sectionsOf, versionOf } from "../meetings/plan";
+import { addMeeting, changeBody, findMeeting, listMeetings, meetingTasks, nextMeeting, saveDetails, type MeetingRow, type NewMeeting } from "../meetings/store";
 import { appUrl } from "../origin";
 import type { AgentSession } from "./auth";
 import { describeItem, ToolError, today, withWeekday } from "./read";
 import { actor, saveWords, type Basis } from "./write";
 
-// Meetings for officers' agents. They read one as a single page of markdown and change one part at a time.
+// Meetings for officers' agents. They read one as text, page included, and change one section at a time.
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
-const page = async ({ event, meeting }: MeetingRow) => `${meetingMarkdown(event, meeting, (await meetingTasks([meeting.id]))(meeting.id), today())}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
+const page = async ({ event, meeting }: MeetingRow) => `${meetingText(event, meeting, (await meetingTasks([meeting.id]))(meeting.id), today())}\n\nPage: ${await appUrl(`/meetings/${event.ref}`)}`;
 
 async function must(ref: string) {
   const row = await findMeeting(ref);
@@ -40,7 +40,7 @@ export async function nextMeetingLine() {
   const next = await nextMeeting(today(), clock());
   if (!next) return null;
   const missing = notReady(next.event, next.meeting, (await meetingTasks([next.meeting.id]))(next.meeting.id), today());
-  return `${describeItem(next.event)}${missing.length ? `\nNot ready: ${missing.join("; ")}` : "\nEverything's ready."}\nread_meeting shows its agenda, tasks and notes.`;
+  return `${describeItem(next.event)}${missing.length ? `\nNot ready: ${missing.join("; ")}` : "\nEverything's ready."}\nread_meeting shows its tasks and page.`;
 }
 
 export async function planMeeting(s: AgentSession, m: Omit<NewMeeting, "calendar" | "today" | "eventRef">, event: string | undefined, basis: Basis) {
@@ -64,22 +64,50 @@ export async function changeMeeting(s: AgentSession, ref: string, fields: Parame
   ].filter(Boolean).join("\n\n");
 }
 
-export async function changeAgenda(s: AgentSession, ref: string, version: string, rows: Partial<AgendaRow>[], basis: Basis) {
+type NewText = (now: string) => string;
+async function changePage(s: AgentSession, ref: string, change: NewText, { said }: Basis) {
   await must(ref);
-  await saveAgenda(actor(s), ref, version, rows);
-  await keepWords(s, ref, basis);
+  await changeBody(actor(s), ref, change);
+  await keepWords(s, ref, said);
   return `Saved.\n\n${await readMeeting(ref)}`;
 }
 
-export async function changeNotes(s: AgentSession, ref: string, text: string, version: string | undefined, basis: Basis) {
-  await must(ref);
-  await saveNotes(actor(s), ref, text, version ? { version } : "add");
-  await keepWords(s, ref, basis);
-  return `Saved.\n\n${await readMeeting(ref)}`;
+const BULLET = /^\s*([-*+]|\d+[.)])\s/;
+/** Puts text after what's there. A list goes on without a gap. */
+function after(old: string, more: string) {
+  const start = old.trimEnd(), next = more.trim();
+  return start ? `${start}${BULLET.test(start.split("\n").at(-1)!) && BULLET.test(next) ? "\n" : "\n\n"}${next}` : next;
+}
+
+/** Changes one section and leaves the rest as others wrote it. */
+export const changeSection = (s: AgentSession, o: { ref: string; heading: string; text: string; version?: string }, basis: Basis) => changePage(s, o.ref, (now) => {
+  const parts = sectionsOf(now), found = parts.filter((p) => p.heading && sameHeading(p.heading, o.heading));
+  if (found.length > 1) throw new ToolError(`There are ${found.length} sections called “${o.heading}”. Use rewrite_meeting.`);
+  // Agents often repeat the heading.
+  const lines = o.text.trim().split("\n"), text = sameHeading(lines[0]!.replace(/^#{1,2}\s+/, ""), o.heading) && /^#/.test(lines[0]!) ? lines.slice(1).join("\n").trim() : o.text.trim();
+  if (sectionsOf(text).some((p) => p.heading)) throw new ToolError("One section at a time: use ### for headings inside it.");
+  if (!found[0]) return `${after(now, `## ${o.heading}\n\n${text}`)}\n`;
+  if (versionOf(found[0].text) !== o.version) throw new ToolError(o.version ? "Someone changed that section since you read it, so nothing was saved. Read the meeting again." : "That section is there already. Pass its version from read_meeting to replace it, or use add_to_meeting.");
+  return parts.map((p) => (p === found[0] ? `${p.text.split("\n")[0]}\n\n${text}\n${p === parts.at(-1) ? "" : "\n"}` : p.text)).join("");
+}, basis);
+
+/** Adds to the end of a section or the page. Nothing already there can be lost, so it needs no version. */
+export const addToPage = (s: AgentSession, o: { ref: string; heading?: string; text: string }, basis: Basis) => changePage(s, o.ref, (now) => {
+  if (!o.heading) return `${after(now, o.text)}\n`;
+  const parts = sectionsOf(now), at = parts.findLastIndex((p) => p.heading && sameHeading(p.heading, o.heading!));
+  if (at < 0) return `${after(now, `## ${o.heading}\n\n${o.text}`)}\n`;
+  return parts.map((p, i) => (i === at ? `${after(p.text, o.text)}\n${i === parts.length - 1 ? "" : "\n"}` : p.text)).join("");
+}, basis);
+
+export async function rewritePage(s: AgentSession, ref: string, version: string, body: string, basis: Basis) {
+  return changePage(s, ref, (now) => {
+    if (versionOf(now) !== version) throw new ToolError("Someone changed the page since you read it, so nothing was saved. Read the meeting again.");
+    return `${body.trim()}\n`;
+  }, basis);
 }
 
 /** What the officer asked for joins the meeting's sources, as with any other change an agent makes. */
-async function keepWords(s: AgentSession, ref: string, { said }: Basis) {
+async function keepWords(s: AgentSession, ref: string, said: string) {
   await getDb().transaction(async (tx) => {
     const id = await saveWords(tx, s, said);
     await tx.update(clubItems).set({ sourceIds: sql`array_append(array_remove(${clubItems.sourceIds}, ${id}::uuid), ${id}::uuid)` }).where(and(isNull(clubItems.runId), eq(clubItems.ref, ref)));
@@ -88,9 +116,9 @@ async function keepWords(s: AgentSession, ref: string, { said }: Basis) {
 
 /** Meetings whose plan mentions any of the words. */
 export async function searchMeetings(query: string) {
-  const text = sql`to_tsvector('english', coalesce(${meetings.topic}, '') || ' ' || coalesce(${meetings.lead}, '') || ' ' || ${meetings.agenda}::text || ' ' || ${meetings.notes})`;
+  const text = sql`to_tsvector('english', coalesce(${meetings.topic}, '') || ' ' || coalesce(${meetings.lead}, '') || ' ' || ${meetings.body})`;
   const words = sql`replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery`;
-  const rows = await getDb().select({ event: clubItems, topic: meetings.topic, part: sql<string>`ts_headline('english', ${meetings.notes}, ${words}, 'StartSel="", StopSel="", MaxWords=40, MinWords=15')` })
+  const rows = await getDb().select({ event: clubItems, topic: meetings.topic, part: sql<string>`ts_headline('english', ${meetings.body}, ${words}, 'StartSel="", StopSel="", MaxWords=40, MinWords=15')` })
     .from(meetings).innerJoin(clubItems, eq(clubItems.id, meetings.itemId)).where(and(isNull(clubItems.deletedAt), sql`${text} @@ ${words}`)).orderBy(sql`ts_rank(${text}, ${words}) desc`).limit(4);
   return rows.map((r) => `${r.event.ref} [meeting] ${r.topic ?? r.event.title} (${r.event.date ? withWeekday(r.event.date) : "no date"}). Use read_meeting.${r.part ? `\n  ${r.part.replace(/\s+/g, " ")}` : ""}`);
 }
