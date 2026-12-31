@@ -1,0 +1,40 @@
+# Records an online meeting: reserves a VCL machine, runs integrations/meeting-bot there, and ends the reservation.
+# Needs VCL_TOKEN, VCL_SSH_KEY and DISCORD_BOT_TOKEN in the "vcl" environment.
+# A push only checks that it could record. To record, run it by hand, or re-run a pushed one ("Re-run all jobs").
+name: Meeting bot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [club-memory-zu3e2p]
+    paths: [.github/workflows/meeting-bot.yml, integrations/meeting-bot/**]
+
+permissions:
+  contents: read
+
+concurrency: meeting-bot
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    environment: vcl
+    timeout-minutes: 135
+    env:
+      VCL_TOKEN: ${{ secrets.VCL_TOKEN }}
+      MAX_MINUTES: 60
+      CHECK_ONLY: ${{ github.event_name == 'push' && github.run_attempt == 1 && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --workspaces=false --ignore-scripts
+        working-directory: integrations/meeting-bot
+      - name: Run the bot on VCL
+        env:
+          VCL_SSH_KEY: ${{ secrets.VCL_SSH_KEY }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: python3 integrations/meeting-bot/run_on_vcl.py
+      - name: End the reservation if the run was interrupted
+        if: always() && env.VCL_TOKEN != ''
+        run: python3 integrations/meeting-bot/run_on_vcl.py cleanup

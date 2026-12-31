@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.12" },
-  "scripts": { "test-call": "node test-call.mjs" },
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
     "discord.js": "^14.29.0",
