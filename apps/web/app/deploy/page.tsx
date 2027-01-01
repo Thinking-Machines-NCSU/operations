@@ -154,7 +154,7 @@ async function Week({ id }: { id: string }) {
             ? `${total ? `${Math.min(run.batchesDone, total)} of ${total} groups of messages handled` : "Bringing in messages"}. Keep this page open: a long week continues from here.`
             : `${messages} messages · this week ${formatCost(run.usage?.cost)} · all ${weeks.before.length + 1} so far ${formatCost(weeks.cost)}`}
         </p>
-        {woke && woke.total > 0 && <p className="small muted">{woke.total} wakeups: {woke.messages} for messages, {woke.total - woke.messages} to review its own work. {woke.idle} of the {woke.messages} for messages changed nothing and cost {formatCost(woke.idleCost)}.</p>}
+        {woke && woke.total > 0 && <p className="small muted">{woke.total} wakeups: {woke.messages} for messages, {woke.total - woke.messages} to review its own work.{woke.idle > 0 && ` ${woke.idle} of the ${woke.messages} for messages changed nothing and cost ${formatCost(woke.idleCost)}.`}</p>}
         {run.error && <p className="error">{run.error}</p>}
         {run.status === "running" && <form action={stopWeek}><input type="hidden" name="id" value={run.id} /><SubmitButton pendingText="Stopping…">Stop</SubmitButton></form>}
         {run.status === "done" && <p>Check what it did below. If it looks right, go on. If not, tell Claude what was wrong, then do this week again once it&apos;s fixed.</p>}
