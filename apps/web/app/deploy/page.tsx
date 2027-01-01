@@ -3,7 +3,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, min, sql } fro
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ClubItemRow } from "@/components/club-item";
-import { addDays, clubToday } from "@/components/dates";
+import { clubToday } from "@/components/dates";
 import { KeepGoing } from "@/components/keep-going";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
@@ -71,7 +71,9 @@ async function Ready({ again = false }: { again?: boolean }) {
     db.select({ n: sql<number>`count(distinct (${driveSections.fileId}, ${driveSections.since}))::int`, docs: sql<number>`count(distinct ${driveSections.fileId})::int` }).from(driveSections).where(isNotNull(driveSections.until)),
   ]);
   const of = (source: string) => counts.find((c) => c.source === source), since = (source: string) => { const c = of(source); return c?.first ? `${c.n.toLocaleString()} since ${day(c.first.toLocaleDateString("en-CA", { timeZone: "America/New_York" }))}` : "none yet"; };
-  const today = clubToday(), semester = `${today.slice(0, 4)}-${today.slice(5) < "08-01" ? "01-11" : "08-17"}`;
+  // The latest semester to have started: over winter break, that's still the fall.
+  const today = clubToday(), year = Number(today.slice(0, 4));
+  const semester = [`${year}-08-17`, `${year}-01-11`, `${year - 1}-08-17`].find((d) => d <= today)!;
   const rows: [string, string, string][] = [
     ["Old versions of docs", versions?.n ? `${versions.n} of ${versions.docs} docs` : "none yet", "Run importHistory in Apps Script until its log says Done."],
     ["Drive changes and comments", since("google_drive"), "Comes in with the same import."],
@@ -89,7 +91,7 @@ async function Ready({ again = false }: { again?: boolean }) {
       <section className="group">
         <h2>{again ? "Start over" : "2. Start the first week"}</h2>
         <form action={startFirstWeek} className="card run-form">
-          <label>First day <input type="date" name="from" defaultValue={semester < today ? semester : addDays(today, -6)} max={today} required /></label>
+          <label>First day <input type="date" name="from" defaultValue={semester} max={today} required /></label>
           <SubmitButton className={again ? undefined : "primary"} pendingText="Starting…">{again ? "Start over from here" : "Run the first week"}</SubmitButton>
           <span className="muted small">Runs through that Sunday, and stops if it costs $0.50.{again && " The weeks you have are kept."}</span>
         </form>
