@@ -837,3 +837,10 @@ main.meetings { max-width: 1240px; padding: 20px 32px 80px; container: meetings 
 .tool-args div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; padding: 3px 0; }
 .tool-args dt { color: var(--muted); }
 .tool-args dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.table-scroll { overflow-x: auto; }
+.stats { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.stats th, .stats td { text-align: right; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.stats th:first-child, .stats td:first-child { text-align: left; }
+.stats th { color: var(--muted); font-weight: 400; font-size: 13px; }
+.stats tfoot td { font-weight: 600; border-bottom: none; }

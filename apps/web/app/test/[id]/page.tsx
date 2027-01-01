@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { KeepGoing } from "@/components/keep-going";
 import { ClubItemRow } from "@/components/club-item";
-import { SearchResults } from "@/components/search-results";
+import { RunStats } from "@/components/run-stats";
 import { ToolCall } from "@/components/tool-call";
 import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
@@ -118,7 +118,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
-      <SearchResults steps={run.steps} />
+      <RunStats steps={run.steps} total={run.usage?.cost} />
 
       <div className="cols">
         <section>
@@ -154,7 +154,7 @@ export default async function TestRunPage({ params }: { params: Promise<{ id: st
         </section>
         <section className="log">
           <h2>Step log</h2>
-          {batches.length > 0 && <p><Link href={`/test/${id}/day`}>Play it back day by day</Link></p>}
+          {batches.length > 0 && <p><Link href={`/test/${id}/day`}>Play it back day by day</Link> · <a href={`/ops/test/${id}/trace`} download>Download the log</a></p>}
           {batches.length === 0 && <p className="muted small">Importing messages…</p>}
           {batches.map((b) => (
             <details key={b} open={run.status === "running" && b === batches[batches.length - 1]}>

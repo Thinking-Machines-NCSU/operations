@@ -42,9 +42,26 @@ const LOOKING = ["search", "read", "save_reflection"];
 export function wakeCounts(steps: TestStep[]) {
   const byBatch = new Map<string, TestStep[]>();
   for (const s of steps) byBatch.set(s.batch, [...(byBatch.get(s.batch) ?? []), s]);
-  const wakes = [...byBatch].filter(([, all]) => all.some((s) => s.text?.startsWith("Input ("))), messages = wakes.filter(([batch]) => !/(review|reflection)$/.test(batch));
+  const wakes = [...byBatch].filter(([, all]) => all.some((s) => s.text?.startsWith("Input ("))), messages = wakes.filter(([batch]) => !/daily review|reflection$/.test(batch));
   const idle = messages.filter(([, all]) => !all.some((s) => s.toolCalls?.some((c) => !LOOKING.includes(c.name) && !c.result.startsWith("Error"))));
   // The day's brief is written on its first wakeup, whatever woke it.
   const { cost } = batchCost(idle.flatMap(([, all]) => all.filter((s) => !s.text?.startsWith("Club brief"))));
   return { total: wakes.length, messages: messages.length, idle: idle.length, idleCost: cost };
+}
+
+/** Where a run's money went: each kind of work, how much it read new and again, how much it wrote, and the hosts that ran it. */
+export function runStats(steps: TestStep[], total: number | undefined) {
+  const kind = (s: TestStep) => (s.text?.startsWith("Club brief") ? "Daily briefs" : /reflection$/.test(s.batch) ? "Looking back" : s.batch.includes("daily review") ? "Daily reviews" : "New messages");
+  const rows = new Map(["New messages", "Daily reviews", "Daily briefs", "Looking back"].map((k) => [k, { calls: 0, fresh: 0, repeated: 0, written: 0, cost: 0 as number | undefined }]));
+  const hosts = new Map<string, number>();
+  for (const s of steps) {
+    if (!s.usage) continue;
+    const r = rows.get(kind(s))!, { input, output, cachedInput = 0, cost, host } = s.usage;
+    r.calls++; r.fresh += input - cachedInput; r.repeated += cachedInput; r.written += output;
+    r.cost = r.cost === undefined || cost === undefined ? undefined : r.cost + cost;
+    if (host) hosts.set(host, (hosts.get(host) ?? 0) + 1);
+  }
+  const list = [...rows].filter(([, r]) => r.calls > 0).map(([name, r]) => ({ name, ...r }));
+  const model = list.reduce<number | undefined>((sum, r) => (sum === undefined || r.cost === undefined ? undefined : sum + r.cost), 0);
+  return { rows: list, model, search: total === undefined || model === undefined ? undefined : Math.max(0, Number((total - model).toFixed(9))), hosts: [...hosts].sort((a, b) => b[1] - a[1]) };
 }

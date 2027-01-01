@@ -3,7 +3,7 @@ import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFil
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
-import { CLUB_CHANNELS, SLOW_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
+import { A_MEMBER, CLUB_CHANNELS, SLOW_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
@@ -37,8 +37,6 @@ const TZ = "America/New_York";
 const BATCH_MINUTES = 15;
 /** #general is mostly chat, so it can wait longer. */
 const SLOW_MINUTES = 60;
-/** Earlier messages shown as context with each batch's new ones. */
-const CONTEXT_MESSAGES = 20;
 /** Older messages loaded before the first day, for search and context. Discord doesn't charge for reading them. */
 const HISTORY_DAYS = 60;
 /** Messages the daily brief is written from. */
@@ -137,7 +135,7 @@ How your context works:
 - "What you've learned" comes from looking back at your own past weeks. Use it, so you don't make the same mistake again.
 - The club brief sums up what everyone is working on. It's rewritten once a day, so newer messages win over it.
 - "Possibly related" lists things found automatically by matching words. Some won't matter; ignore those.
-- Everything else (docs, older messages, finished tasks) is there if you look: read a ref, or search. Do it when something you're about to record depends on a name, project or earlier conversation you can't explain from what's in front of you. One lookup is usually enough. Messages and items in front of you are already complete, so don't read those. Skip it for chatter and for anything already clear.
+- Everything else (docs, older messages, finished tasks) is there if you look: read a ref, or search. Do it when something you're about to record depends on a name, project or earlier conversation you can't explain from what's in front of you. One lookup is usually enough. Messages and items in front of you are already complete, so don't read those, except an earlier one that ends with […]. Skip it for chatter and for anything already clear.
 
 When you're done, reply with one short line summarizing what you did.
 
@@ -264,10 +262,10 @@ async function snapshot(runId: string | null, today: string, refOf?: Map<string,
 }
 
 /** The date, the coming days, and which of them are meetings according to the club's own schedule. */
-async function dateHeader(at: Date, docs: DocRefs) {
+async function dateHeader(at: Date, docs: DocRefs, time = true) {
   const today = dayKey(at);
   const lines = [
-    `It is ${weekday(today)} ${today}, ${timeLabel(at)}.`,
+    `It is ${weekday(today)} ${today}${time ? `, ${timeLabel(at)}` : ""}.`,
     `Coming days: ${Array.from({ length: 9 }, (_, i) => datedDay(addDays(today, i + 1))).join(", ")}.`,
   ];
   const all = await meetingSchedule(at);
@@ -671,12 +669,12 @@ export async function executeTestRun(runId: string) {
       const day = dayKey(at);
       if (!(await lookBack(day))) return;
       worked = true;
-      const header = await dateHeader(at, docs);
+      const header = await dateHeader(at, docs, false);
       const items = await snapshot(scope, day);
 
       // The day's first wake-up rewrites the brief. It then stays the same all day, so it's cached with the rules.
       if (day !== briefDay) {
-        const recent = seen.filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)) && !isOutside(emails, r.capture));
+        const recent = seen.filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)) && !isOutside(emails, r.capture) && r.capture.author !== A_MEMBER);
         const res = await callModel(batch, await briefMessages({
           header, at, docs, previous: brief, items,
           github: repoLines(githubBefore(at).filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)))),
@@ -696,12 +694,15 @@ export async function executeTestRun(runId: string) {
       // Decided by who sent the messages, before the model sees anything.
       const mail: Mail = { emails, limited: newRefs.some((r) => isOutside(emails, r.capture)) };
       const ctx: ToolContext = { runId: scope, batch, channelIds: run.channelIds, timeline: [...githubBefore(at), ...seen, ...newRefs], since, docs, at, lookupsLeft: MAX_LOOKUPS, mail, finder };
-      const earlier = earlierMessages(seen, newRefs, mail, CONTEXT_MESSAGES);
+      const earlier = earlierMessages(seen, newRefs, mail);
+      // What changes least comes first: whatever repeats from the last call is billed at a fraction of the price, up to the
+      // first difference. So the time goes last, next to what's new.
       const prompt = [
         header,
         `\nOfficers:\n${team}`,
         `\nCurrent items:\n${items}`,
         earlier.length ? `\nEarlier messages (you've seen these, and the items show what you made of them):\n${earlier.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n")}` : "",
+        `\nIt is now ${timeLabel(at)}.`,
         `\nNew messages:\n${await formatNew(scope, newRefs)}`,
       ].join("\n");
       const plain = `${prompt}\n${await pointers(newRefs, prompt, ctx)}`.trimEnd();

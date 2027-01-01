@@ -20,6 +20,14 @@ export function llmConfig() {
   return { provider: name, baseUrl: p.baseUrl, apiKey, model: process.env.LLM_MODEL || p.defaultModel };
 }
 
+/**
+ * OpenRouter sells the same model through dozens of hosts, and the dearest charge over ten times what the cheapest do. Left
+ * alone it mixes them, so the same work could cost twice as much from one day to the next. This asks for the cheapest that
+ * keeps nothing it's sent and runs the model at 8-bit or better. Prices are dollars per million tokens.
+ */
+const HOSTS = { zdr: true, data_collection: "deny", quantizations: ["fp8", "fp16", "bf16", "fp32"], sort: "price" };
+const MAX_PRICE = { prompt: 0.1, completion: 0.4 };
+
 /** Settings a run needs that this server doesn't have, by name. */
 export function missingRunSettings(): string[] {
   const p = PROVIDERS[(process.env.LLM_PROVIDER || "deepseek") as ProviderName];
@@ -37,7 +45,7 @@ export type ToolDef = { type: "function"; function: { name: string; description:
 export type ChatResult = {
   message: { content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string; reasoning_details?: unknown[] };
   finishReason: string;
-  usage: { input: number; output: number; cachedInput: number; cost?: number };
+  usage: { input: number; output: number; cachedInput: number; cost?: number; /** Which host ran it, from OpenRouter. */ host?: string };
 };
 
 /** The request may have been billed, but no usable reply came back, so its cost is unknown. */
@@ -50,7 +58,7 @@ export class UnknownCostError extends Error {}
  */
 export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId: string, { think = true } = {}): Promise<ChatResult> {
   const cfg = llmConfig();
-  const request = {
+  const request = (maxPrice: boolean) => ({
     method: "POST",
     headers: {
       Authorization: `Bearer ${cfg.apiKey}`,
@@ -65,20 +73,26 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId:
       // Thinking counts too, and a long review can need more than 8,000. Only what's used is billed.
       max_tokens: 16000,
       // Keeps the whole session on one host, so the repeated prompt is billed at the cached rate.
-      ...(cfg.provider === "openrouter" ? { session_id: sessionId, reasoning: think ? { effort: "low" } : { enabled: false } } : {}),
+      ...(cfg.provider === "openrouter" ? { session_id: sessionId, reasoning: think ? { effort: "low" } : { enabled: false }, provider: { ...HOSTS, ...(maxPrice ? { max_price: MAX_PRICE } : {}) } } : {}),
     }),
     cache: "no-store",
-  } as const;
+  }) as const;
   let res: Response;
   let raw: string;
   try {
-    res = await fetch(`${cfg.baseUrl}/chat/completions`, request);
+    res = await fetch(`${cfg.baseUrl}/chat/completions`, request(true));
     raw = await res.text();
+    // No host is that cheap right now. Nothing ran, so nothing was charged: take the cheapest there is.
+    if (cfg.provider === "openrouter" && res.status === 404 && /no (allowed |available )?(providers|endpoints)/i.test(raw)) {
+      res = await fetch(`${cfg.baseUrl}/chat/completions`, request(false));
+      raw = await res.text();
+    }
   } catch (e) {
     throw new UnknownCostError(`${cfg.provider} connection failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!res.ok) throw new Error(`${cfg.provider} ${res.status}: ${raw.slice(0, 300)}`);
   type Body = {
+    provider?: string;
     choices?: { message: ChatResult["message"] & { reasoning?: string }; finish_reason: string }[];
     usage?: {
       prompt_tokens?: number;
@@ -105,6 +119,7 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[], sessionId:
       output: u.completion_tokens ?? 0,
       cachedInput: u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0,
       ...(typeof u.cost === "number" ? { cost: u.cost } : {}),
+      ...(typeof body.provider === "string" ? { host: body.provider } : {}),
     },
   };
 }

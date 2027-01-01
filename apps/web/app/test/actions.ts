@@ -25,7 +25,7 @@ export async function startTestRun(form: FormData) {
   const live = form.get("live") === "on", compare = form.get("search") === "compare";
   if (live && compare) redirect("/test?error=both");
 
-  const runs = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live, compare, search: RUN_SEARCHES.find((m) => m === form.get("search")) });
+  const runs = await createTestRun({ channelIds, fromDate, toDate, officerId: officer.id, live, compare, search: RUN_SEARCHES.find((m) => m === form.get("search")) ?? "combined" });
   if (!runs) redirect("/test?error=running");
   // Runs after the redirect is sent; the run page refreshes itself while it's going.
   after(() => startRuns(runs));

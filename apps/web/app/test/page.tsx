@@ -24,8 +24,9 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
   const { error } = await searchParams;
   const missing = missingRunSettings();
   // Not the step logs: they run to megabytes each.
-  const { id, fromDate, toDate, status, pairId, search, live, model, channelIds, usage } = testRuns;
-  const runs = await getDb().select({ id, fromDate, toDate, status, pairId, search, live, model, channelIds, usage }).from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
+  const { id, fromDate, toDate, status, pairId, live, model, channelIds, usage } = testRuns;
+  const runs = await getDb().select({ id, fromDate, toDate, status, pairId, live, model, channelIds, usage }).from(testRuns).orderBy(desc(testRuns.createdAt)).limit(30);
+  const own = runs.filter((r) => !r.pairId), compared = runs.filter((r) => r.pairId);
   const today = new Date().toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
 
@@ -52,36 +53,40 @@ export default async function TestPage({ searchParams }: { searchParams: Promise
         </fieldset>
         <label>From <input type="date" name="from" defaultValue={weekAgo} required /></label>
         <label>To <input type="date" name="to" defaultValue={today} required /></label>
-        <label>Search
-          <select name="search" defaultValue="combined">
-            <option value="combined">Both together (new)</option>
-            <option value="words">Regular only (words)</option>
-            <option value="meaning">Vector only (meaning)</option>
-            <option value="compare">Regular against vector (runs twice)</option>
-          </select>
-        </label>
         <label className="check"><input type="checkbox" name="live" /> Save to the club&apos;s memory</label>
         <SubmitButton className="primary" pendingText="Starting…">Run</SubmitButton>
       </form>
 
       <h2>Past runs</h2>
-      {runs.length === 0 && <p className="muted">None yet.</p>}
-      <ul className="runs">
-        {runs.map((r) => (
-          <li key={r.id}>
-            <Link href={`/test/${r.id}`}>
-              {r.fromDate} → {r.toDate}
-            </Link>{" "}
-            <span className={`status ${r.status}`}>{r.status}</span>{" "}
-            {r.pairId ? <Link className="small" href={`/test/compare/${r.pairId}`}>{r.search === "words" ? "regular" : "vector"} search, compare</Link> : <span className="small">{{ words: "regular", meaning: "vector", combined: "combined" }[r.search]} search</span>}{" "}
-            {r.live && <span className="small">saved · </span>}
-            <span className="muted small">
-              {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
-              {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens · ${formatCost(r.usage.cost)}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {own.length === 0 && <p className="muted">None yet.</p>}
+      <RunList runs={own} />
+      {compared.length > 0 && (
+        <details>
+          <summary className="muted">Old search comparisons <span className="small">{compared.length}</span></summary>
+          <RunList runs={compared} />
+        </details>
+      )}
     </main>
+  );
+}
+
+type Row = Pick<typeof testRuns.$inferSelect, "id" | "fromDate" | "toDate" | "status" | "pairId" | "live" | "model" | "channelIds" | "usage">;
+
+function RunList({ runs }: { runs: Row[] }) {
+  return (
+    <ul className="runs">
+      {runs.map((r) => (
+        <li key={r.id}>
+          <Link href={`/test/${r.id}`}>{r.fromDate} → {r.toDate}</Link>{" "}
+          <span className={`status ${r.status}`}>{r.status}</span>{" "}
+          {r.pairId && <Link className="small" href={`/test/compare/${r.pairId}`}>compare</Link>}{" "}
+          {r.live && <span className="small">saved · </span>}
+          <span className="muted small">
+            {r.model} · {r.channelIds.map((c) => RUN_SOURCES[c] ?? c).join(", ")}
+            {r.usage ? ` · ${(r.usage.input + r.usage.output).toLocaleString()} tokens · ${formatCost(r.usage.cost)}` : ""}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

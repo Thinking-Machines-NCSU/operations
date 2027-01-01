@@ -245,7 +245,7 @@ export type TestStep = {
   reasoning?: string;
   toolCalls?: { name: string; args: unknown; result: string }[];
   /** One model call. `cost` is the USD the provider reports charging; absent if it does not report one. */
-  usage?: { input: number; output: number; cachedInput?: number; cost?: number };
+  usage?: { input: number; output: number; cachedInput?: number; cost?: number; /** Which host ran it. */ host?: string };
   error?: string;
   /** What each kind of search found, when two runs are being compared. */
   searches?: SearchLog[];
