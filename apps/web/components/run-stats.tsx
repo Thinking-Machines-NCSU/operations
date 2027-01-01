@@ -10,8 +10,7 @@ export function RunStats({ steps, total }: { steps: TestStep[]; total: number | 
   if (!rows.length) return null;
   const all = total ?? model, sum = (k: "calls" | "fresh" | "repeated" | "written") => rows.reduce((a, r) => a + r[k], 0);
   return (
-    <section className="group">
-      <h2>Statistics</h2>
+    <section>
       <p className="small">
         {wakes.total} wakeups: {wakes.messages} for messages, {wakes.total - wakes.messages} to review its own work.{wakes.idle > 0 && ` ${wakes.idle} of the ${wakes.messages} for messages changed nothing and cost ${formatCost(wakes.idleCost)}.`}
       </p>

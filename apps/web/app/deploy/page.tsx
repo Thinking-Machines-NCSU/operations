@@ -161,7 +161,7 @@ async function Week({ id }: { id: string }) {
         {next && <form action={goOn}><input type="hidden" name="id" value={run.id} /><SubmitButton className={weeks.after.length ? undefined : "primary"} pendingText="Starting…">{weeks.after.length ? `Do ${span({ fromDate: next.from, toDate: next.to })} again from here` : `Go on to ${span({ fromDate: next.from, toDate: next.to })}`}</SubmitButton></form>}
         {before && run.status !== "running" && <form action={goOn}><input type="hidden" name="id" value={before.id} /><SubmitButton pendingText="Starting…">Do this week again</SubmitButton></form>}
         {!before && run.status !== "running" && <form action={startFirstWeek}><input type="hidden" name="from" value={run.fromDate} /><SubmitButton pendingText="Starting…">Do this week again</SubmitButton></form>}
-        <span className="small"><Link href={`/test/${run.id}/day`}>Play it back day by day</Link> · <Link href={`/test/${run.id}`}>Full log</Link></span>
+        <Link className="small" href={`/test/${run.id}`}>Read its step log</Link>
       </section>
 
       <div className="cols">
