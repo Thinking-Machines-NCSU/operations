@@ -95,7 +95,8 @@ export function runView(steps: TestStep[]): WakeupView[] {
       const made = /^Created \w+ ([tef]\d+)/.exec(call.result)?.[1], title = (call.args as { title?: unknown } | null)?.title;
       if (made && typeof title === "string") titles.set(made, title);
     }
-    const turns = w.turns.filter((t) => !t.step.text?.startsWith("Club brief"));
+    // A summary is already in the message it sums up.
+    const turns = w.turns.filter((t) => !t.step.text?.startsWith("Club brief") && !(t.step.text?.startsWith("Doc summary") && !t.step.error));
     const view: Step[] = turns.map(({ step, calls }) => ({
       thinking: step.reasoning?.trim() ?? "", said: step.text ?? "", error: step.error ?? "", cost: step.usage?.cost,
       lookups: calls.flatMap(({ call, lookup }) => {

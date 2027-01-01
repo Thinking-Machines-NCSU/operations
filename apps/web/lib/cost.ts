@@ -51,8 +51,8 @@ export function wakeCounts(steps: TestStep[]) {
 
 /** Where a run's money went: each kind of work, how much it read new and again, how much it wrote, and the hosts that ran it. */
 export function runStats(steps: TestStep[], total: number | undefined) {
-  const kind = (s: TestStep) => (s.text?.startsWith("Club brief") ? "Daily briefs" : /reflection$/.test(s.batch) ? "Looking back" : s.batch.includes("daily review") ? "Daily reviews" : "New messages");
-  const rows = new Map(["New messages", "Daily reviews", "Daily briefs", "Looking back"].map((k) => [k, { calls: 0, fresh: 0, repeated: 0, written: 0, cost: 0 as number | undefined }]));
+  const kind = (s: TestStep) => (s.text?.startsWith("Club brief") ? "Daily briefs" : s.text?.startsWith("Doc summary") ? "Doc summaries" : /reflection$/.test(s.batch) ? "Looking back" : s.batch.includes("daily review") ? "Daily reviews" : "New messages");
+  const rows = new Map(["New messages", "Doc summaries", "Daily reviews", "Daily briefs", "Looking back"].map((k) => [k, { calls: 0, fresh: 0, repeated: 0, written: 0, cost: 0 as number | undefined }]));
   const hosts = new Map<string, number>();
   for (const s of steps) {
     if (!s.usage) continue;

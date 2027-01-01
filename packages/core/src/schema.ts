@@ -174,7 +174,7 @@ export const captures = pgTable(
     text: text("text").notNull(),
     url: text("url"),
     status: captureStatus("status").notNull().default("pending"),
-    /** The bot's one-line summary of what it suggested. */
+    /** For a long doc change: what changed, in a few sentences. Written the first time the agent meets it. */
     summary: text("summary"),
     error: text("error"),
     /** When the message was posted (not when it was saved). */

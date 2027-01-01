@@ -3,10 +3,11 @@ import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFil
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
-import { A_MEMBER, CLUB_CHANNELS, SLOW_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
+import { A_MEMBER, channelGuide, CLUB_CHANNELS, SLOW_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
+import { cleanSummary, docSummaryMessages } from "../drive/summarize";
 import { changesOnly } from "../drive/text";
 import { find, type Finder } from "./find";
 import { embedMissing } from "./meaning";
@@ -23,7 +24,7 @@ import { draftName, draftSummaries } from "../drafts/store";
 import type { DraftSummary } from "../drafts/view";
 import { openTopics } from "../meetings/topics";
 import { standingRules } from "../standing";
-import { earlierMessages, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, type Mail } from "./mail";
+import { earlierMessages, isLongChange, isOutside, loadEmails, MAIL_RULES, MAIL_TOOL_DEFS, quoteMail, separateOutsideMail, shortText, shownText, type Mail } from "./mail";
 import { currentLessons, dueReflections, reflectionInput, saveReflection, weekStart, type Reflection } from "./reflect";
 import { nameLinks } from "./trail";
 import { describeHit, DocRefs, LOOKUP_TOOL_DEFS, REFLECTION_TOOL_DEFS, runTool, SEARCH_WITH_OPTIONS, TOOL_DEFS, type MessageRef, type ToolContext } from "./tools";
@@ -94,7 +95,7 @@ You follow the club's Discord and its Google Drive folder as things happen. Each
 - Create a task when someone needs to do something for the club (asked, volunteered, or clearly implied). Give it a role, an assignee if a specific person owns it, and a due date.
 - If no date is given, use when the work is needed. Work for a meeting (slides, flyers, rooms) is due by that meeting, which is today if it's a meeting day and people are getting ready for it. Otherwise it's due at the next officer meeting.
 - The header has today's date, the coming days and the club's meeting schedule. Use those dates; don't compute weekdays yourself. The schedule wins over the handbook's weekly rhythm, which describes Spring 2027 only.
-- A doc change shows removed lines with - and added lines with +, then how those sections read now. That last part is background: only create items from lines marked +. "Was a source of t3" means t3 came from the removed line. Treat a new or checked-off to-do like a message saying so. Notes, brainstorming and meeting content usually need nothing.
+- A long doc change comes as a (summary) of what was added, changed and removed. Work from it, and read its ref when you need the exact wording. A short one shows removed lines with - and added lines with +, then how those sections read now. That last part is background: only create items from lines marked +, or from what a summary says was added. "Was a source of t3" means t3 came from the removed line. Treat a new or checked-off to-do like a message saying so. Notes, brainstorming and meeting content usually need nothing.
 - When a line behind an item is removed from a doc, work out why and adjust the item:
   - Replaced by a similar line (new owner, date or wording): update the item to match, and any other item that mentions the old detail.
   - Moved to another section or doc in this update: keep the item.
@@ -135,7 +136,7 @@ How your context works:
 - "What you've learned" comes from looking back at your own past weeks. Use it, so you don't make the same mistake again.
 - The club brief sums up what everyone is working on. It's rewritten once a day, so newer messages win over it.
 - "Possibly related" lists things found automatically by matching words. Some won't matter; ignore those.
-- Everything else (docs, older messages, finished tasks) is there if you look: read a ref, or search. Do it when something you're about to record depends on a name, project or earlier conversation you can't explain from what's in front of you. One lookup is usually enough. Messages and items in front of you are already complete, so don't read those, except an earlier one that ends with […]. Skip it for chatter and for anything already clear.
+- Everything else (docs, older messages, finished tasks) is there if you look: read a ref, or search. Do it when something you're about to record depends on a name, project or earlier conversation you can't explain from what's in front of you. One lookup is usually enough. Messages and items in front of you are already complete, so don't read those, except a doc change that's only a summary, or an earlier message that ends with […]. Skip it for chatter and for anything already clear.
 
 When you're done, reply with one short line summarizing what you did.
 
@@ -197,7 +198,7 @@ async function formatNew(runId: string | null, refs: MessageRef[]) {
   const ids = [...new Set(items.flatMap((i) => i.sourceIds))];
   const sources = new Map((ids.length ? await db.select().from(captures).where(inArray(captures.id, ids)) : []).map((c) => [c.id, c]));
   return refs
-    .map((r) => [formatMessage(r.ref, r.capture), ...affectedItems(r.capture, items, sources).map((a) => `(${r.ref}) ${a}`)].join("\n"))
+    .map((r) => [formatMessage(r.ref, r.capture, shownText(r.capture)), ...affectedItems(r.capture, items, sources).map((a) => `(${r.ref}) ${a}`)].join("\n"))
     .join("\n");
 }
 
@@ -507,7 +508,8 @@ export async function executeTestRun(runId: string) {
     const team = await officerList();
     const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
     const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS.map((t) => (run.search === "combined" && t.function.name === "search" ? SEARCH_WITH_OPTIONS : t)), ...(hasMail ? MAIL_TOOL_DEFS : [])];
-    const rules = SYSTEM_PROMPT + (hasMail ? MAIL_RULES : "") + (run.channelIds.includes(GITHUB_CHANNEL) ? GITHUB_RULES : "") + (run.channelIds.includes(LINEAR_CHANNEL) ? LINEAR_RULES : "");
+    const guide = channelGuide(run.channelIds);
+    const rules = SYSTEM_PROMPT + (guide && `\n\nThe club's Discord channels. To search just one, give its name as the place:\n${guide}`) + (hasMail ? MAIL_RULES : "") + (run.channelIds.includes(GITHUB_CHANNEL) ? GITHUB_RULES : "") + (run.channelIds.includes(LINEAR_CHANNEL) ? LINEAR_RULES : "");
 
     /** One paid call: checks the run is still going and under its limit first, and adds up the cost. Null if stopped. */
     const callModel = async (batch: string, messages: ChatMessage[], tools: ToolDef[], options?: { think: boolean }): Promise<ChatResult | null> => {
@@ -578,6 +580,20 @@ export async function executeTestRun(runId: string) {
           messages.push({ role: "user", content: OUT_OF_ROOM });
         }
         if (step === maxSteps - 1) await appendStep(runId, { batch, error: `Stopped after ${maxSteps} steps` });
+      }
+      return true;
+    };
+
+    /** Sums up long doc changes the agent is about to see. Saved with the change, so later runs don't pay for it again. False if stopped. */
+    const sumUp = async (batch: string, fresh: MessageRef[]) => {
+      for (const { ref, capture } of fresh.filter((r) => isLongChange(r.capture) && !r.capture.summary)) {
+        const res = await callModel(batch, docSummaryMessages(capture), [], { think: false });
+        if (!res) return false;
+        const text = res.finishReason === "length" ? "" : cleanSummary(res.message.content);
+        // Shared by every reference to this message, so the rest of the run sees it too.
+        if (text) capture.summary = text;
+        await appendStep(runId, { batch, text: `Doc summary (${ref}):\n${text}`, usage: res.usage, error: text ? undefined : "The model didn't sum up this doc change, so the agent got all of it" });
+        if (text) await db.update(captures).set({ summary: text }).where(eq(captures.id, capture.id));
       }
       return true;
     };
@@ -669,6 +685,7 @@ export async function executeTestRun(runId: string) {
       const day = dayKey(at);
       if (!(await lookBack(day))) return;
       worked = true;
+      if (!(await sumUp(batch, newRefs))) return;
       const header = await dateHeader(at, docs, false);
       const items = await snapshot(scope, day);
 

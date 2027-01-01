@@ -1,5 +1,5 @@
 import "server-only";
-import { SLOW_CHANNELS } from "../discord";
+import { earlierIn, OFFICERS_CHANNEL } from "../discord";
 import { captures, clubItems, emails, OPEN_REPLY, replyDrafts, type Capture, type ClubItem, type Email } from "@operations/core";
 import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { AGENT, logActivity, saveNew } from "../activity";
@@ -49,29 +49,36 @@ export function separateOutsideMail<T extends { key: string; refs: MessageRef[] 
   });
 }
 
-/** Earlier messages from the same channel as new ones, and from everywhere else. */
-const SAME_CHANNEL = 12, ELSEWHERE = 8, THREAD = 20;
+/** Earlier news from Drive, Linear and the like, shown whatever is new: it's short, and often what a message is about. */
+const UPDATES = 5, THREAD = 20;
 
 /**
- * Earlier messages to show with a batch: the last ones from each channel it has messages in, so a reply comes with what it
- * answers however busy the others are, a few from elsewhere, and the threads its emails belong to.
+ * Earlier messages to show with a batch: what the officers last said and the last updates from docs and the task board,
+ * as many from each other channel with something new as that kind of channel needs, and the threads its emails belong to.
  */
 export function earlierMessages(seen: MessageRef[], fresh: MessageRef[], mail: Mail) {
   // Outside words are only shown to a batch that's limited anyway.
   const usable = mail.limited ? seen : seen.filter((r) => !isOutside(mail.emails, r.capture));
   const thread = (r: MessageRef) => mail.emails.get(r.capture.id)?.threadId;
   const threads = new Set(fresh.map(thread).filter(Boolean));
-  const channels = new Set(fresh.map((r) => r.capture.channelId));
-  const shown = new Set([...channels].flatMap((c) => usable.filter((r) => r.capture.channelId === c).slice(-SAME_CHANNEL)));
-  for (const r of usable.filter((r) => !channels.has(r.capture.channelId) && !SLOW_CHANNELS.has(r.capture.channelId ?? "")).slice(-ELSEWHERE)) shown.add(r);
-  if (threads.size) for (const r of usable.filter((r) => threads.has(thread(r))).slice(-THREAD)) shown.add(r);
+  const from = new Set(fresh.map((r) => r.capture.channelId)).add(OFFICERS_CHANNEL);
+  for (const r of usable) if (r.capture.source === "google_drive" || r.capture.source === "linear") from.add(r.capture.channelId);
+  const last = (rows: MessageRef[], n: number) => (n ? rows.slice(-n) : []);
+  const shown = new Set([...from].flatMap((c) => last(usable.filter((r) => r.capture.channelId === c && r.capture.source !== "gmail"), earlierIn(c) ?? UPDATES)));
+  for (const r of usable.filter((r) => threads.has(thread(r))).slice(-THREAD)) shown.add(r);
   return usable.filter((r) => shown.has(r));
 }
 
-/** A message's text as context: without surrounding doc text, and only the start of an email or doc change. */
+/** A doc change longer than this is summed up. Shorter ones are as quick to read as a summary. */
+export const LONG_CHANGE = 600;
+export const isLongChange = (c: Pick<Capture, "source" | "text">) => c.source === "google_drive" && changesOnly(c.text).length > LONG_CHANGE;
+/** What the agent is shown of a new message: all of it, or the summary of a long doc change. */
+export const shownText = (c: Capture) => (isLongChange(c) && c.summary ? `(summary) ${c.summary}` : c.text);
+
+/** A message's text as context: without surrounding doc text, a doc change's summary, and only the start of an email. */
 export function shortText(c: Capture) {
-  const text = changesOnly(c.text);
-  return (c.source === "gmail" || c.source === "google_drive") && text.length > PREVIEW ? `${text.slice(0, PREVIEW)} […]` : text;
+  const text = changesOnly(shownText(c));
+  return (c.source === "gmail" || (c.source === "google_drive" && !c.summary)) && text.length > PREVIEW ? `${text.slice(0, PREVIEW)} […]` : text;
 }
 
 /** Marks every line of an email or GitHub post, so its text can't pass for another message or part of the prompt. */

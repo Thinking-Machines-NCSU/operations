@@ -15,7 +15,7 @@ import { linkedFile, nameLinks, sectionsOf, trailOf } from "./trail";
 import { excerpt, ownedBy, wellFormed, type Capture, type Hit } from "./lookup";
 import type { ToolDef } from "./llm";
 import { ToolError } from "./tool-error";
-import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, type Mail } from "./mail";
+import { draftReply, isOutside, limitForOutsideMail, markShown, quoteMail, shownText, type Mail } from "./mail";
 
 // Tool definitions the agent sees. Every write cites the messages behind it (m12, m13...).
 
@@ -361,7 +361,7 @@ async function readRef(ref: string, ctx: ToolContext) {
     const at = same.indexOf(ctx.timeline[i]!);
     const shown = same.slice(Math.max(0, at - AROUND), at + AROUND + 1);
     const nearby = (m: MessageRef) => {
-      const text = changesOnly(m.capture.text);
+      const text = changesOnly(shownText(m.capture));
       return (m.capture.source === "github" || m.capture.source === "google_drive") && text.length > NEARBY_LENGTH ? `${wellFormed(text.slice(0, NEARBY_LENGTH))}…` : text;
     };
     markShown(ctx.mail, shown.map((m) => m.capture));

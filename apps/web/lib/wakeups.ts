@@ -61,7 +61,7 @@ export function wakeups(steps: TestStep[]): Wakeup[] {
         const known = new Set(seen);
         const calls = (step.toolCalls ?? []).map((call) => ({ call, lookup: isLookup(call) ? judge(call, known, later) : undefined }));
         for (const { call } of calls) for (const r of call.result.match(REF) ?? []) seen.add(r);
-        return { step, n: step.usage && !step.text?.startsWith("Club brief") ? ++n : undefined, calls };
+        return { step, n: step.usage && !/^(Club brief|Doc summary)/.test(step.text ?? "") ? ++n : undefined, calls };
       }),
     };
   });
