@@ -35,3 +35,16 @@ export function searchCounts(steps: TestStep[]) {
   const perWake = calls.map((c) => c.filter((x) => !x.result.startsWith("No lookups left")).length);
   return { wakes: wakes.length, reviews: wakes.filter((b) => b.includes("daily review")).length, refused, searches: perWake.reduce((a, b) => a + b, 0), without: perWake.filter((n) => n === 0).length };
 }
+
+const LOOKING = ["search", "read", "save_reflection"];
+
+/** How often the agent woke up, and how many times messages woke it without anything coming of it, with what those cost. */
+export function wakeCounts(steps: TestStep[]) {
+  const byBatch = new Map<string, TestStep[]>();
+  for (const s of steps) byBatch.set(s.batch, [...(byBatch.get(s.batch) ?? []), s]);
+  const wakes = [...byBatch].filter(([, all]) => all.some((s) => s.text?.startsWith("Input ("))), messages = wakes.filter(([batch]) => !/(review|reflection)$/.test(batch));
+  const idle = messages.filter(([, all]) => !all.some((s) => s.toolCalls?.some((c) => !LOOKING.includes(c.name) && !c.result.startsWith("Error"))));
+  // The day's brief is written on its first wakeup, whatever woke it.
+  const { cost } = batchCost(idle.flatMap(([, all]) => all.filter((s) => !s.text?.startsWith("Club brief"))));
+  return { total: wakes.length, messages: messages.length, idle: idle.length, idleCost: cost };
+}

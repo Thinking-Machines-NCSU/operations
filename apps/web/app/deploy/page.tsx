@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { requireAdmin } from "@/lib/admin";
 import { missingRunSettings } from "@/lib/agent/llm";
 import { nextWeek, weeksAround } from "@/lib/agent/next-week";
-import { formatCost } from "@/lib/cost";
+import { formatCost, wakeCounts } from "@/lib/cost";
 import { getDb } from "@/lib/db";
 import { channelAccess, hasProfessionalRole } from "@/lib/discord";
 import { itemSources } from "@/lib/items";
@@ -117,6 +117,9 @@ async function Week({ id }: { id: string }) {
     db.select().from(replyDrafts).where(and(eq(replyDrafts.runId, id), eq(replyDrafts.status, "draft"))).orderBy(asc(replyDrafts.createdAt)),
   ]);
   if (!run) return null;
+  // The step log runs to megabytes, so it's only read once the week is over.
+  const [log] = run.status === "running" ? [] : await db.select({ steps: testRuns.steps }).from(testRuns).where(eq(testRuns.id, id));
+  const woke = log && wakeCounts(log.steps);
   const sourcesOf = await itemSources(items), before = weeks.before.at(-1), next = nextWeek(run);
   const total = Object.keys(run.messageCount ?? {}).length, messages = Object.values(run.messageCount ?? {}).reduce((a, b) => a + b, 0);
 
@@ -151,6 +154,7 @@ async function Week({ id }: { id: string }) {
             ? `${total ? `${Math.min(run.batchesDone, total)} of ${total} groups of messages handled` : "Bringing in messages"}. Keep this page open: a long week continues from here.`
             : `${messages} messages · this week ${formatCost(run.usage?.cost)} · all ${weeks.before.length + 1} so far ${formatCost(weeks.cost)}`}
         </p>
+        {woke && woke.total > 0 && <p className="small muted">{woke.total} wakeups: {woke.messages} for messages, {woke.total - woke.messages} to review its own work. {woke.idle} of the {woke.messages} for messages changed nothing and cost {formatCost(woke.idleCost)}.</p>}
         {run.error && <p className="error">{run.error}</p>}
         {run.status === "running" && <form action={stopWeek}><input type="hidden" name="id" value={run.id} /><SubmitButton pendingText="Stopping…">Stop</SubmitButton></form>}
         {run.status === "done" && <p>Check what it did below. If it looks right, go on. If not, tell Claude what was wrong, then do this week again once it&apos;s fixed.</p>}
