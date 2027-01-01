@@ -10,7 +10,7 @@ const DISCORD_EPOCH = 1420070400000n;
 type Channel = {
   name: string;
   /** For the agent: what's in it, so it knows what a message there means and where to search. */
-  about?: string;
+  about: string;
   /** How many of its earlier messages come with new ones from it. Everything older is one search away. */
   earlier: number;
 };
@@ -25,9 +25,9 @@ const MEMBERS = { earlier: 3 };
 const CHANNELS: Record<string, Channel> = {
   "1503838456487612466": { name: "#officers", about: "officers planning and deciding. Search here for who agreed to do what, and why something was decided", ...WORKING },
   "1496279012606214174": { name: "#announcements", about: "what the club told all members. Search here for what was announced, and when", ...POSTS },
-  "1486569343859953774": { name: "#onboarding", about: "what officers post to get people started. Search here for how someone joins or gets set up", ...POSTS },
-  "1552106308155609118": { name: "#meeting-materials", about: "slides, code and links from meetings. Search here for what a meeting covered", ...POSTS },
-  "1577096550537232475": { name: "#uncs", ...WORKING },
+  "1486569343859953774": { name: "#onboarding", about: "the learning materials the club recommends to people starting out, like 3Blue1Brown, Karpathy and Andrew Ng. Search here for what to send a beginner", ...POSTS },
+  "1552106308155609118": { name: "#meeting-materials", about: "links to where the club keeps its docs, slides and meeting videos. Search here for the link to something from a meeting", ...POSTS },
+  "1577096550537232475": { name: "#uncs", about: "officers asking the NC State professors in the Discord for advice. Search here for what a professor suggested", ...WORKING },
   "1587501487594930407": { name: "#research", about: "the club's research projects. Search here for ideas, results and who's working on what", ...WORKING },
   "1545263543811833996": { name: "#opportunities", about: "jobs, hackathons and events that anyone shares. Most aren't the club's own", ...MEMBERS },
   "1485449847564800013": { name: "#general", about: "members chatting. Search here for questions members asked and what they thought of meetings", ...MEMBERS },
@@ -37,7 +37,7 @@ export const CLUB_CHANNELS: Record<string, string> = Object.fromEntries(Object.e
 export const OFFICERS_CHANNEL = "1503838456487612466";
 export const earlierIn = (channelId: string | null) => CHANNELS[channelId ?? ""]?.earlier;
 /** What each of these channels is for, a line each. */
-export const channelGuide = (ids: string[]) => ids.flatMap((id) => (CHANNELS[id]?.about ? [`- ${CHANNELS[id].name}: ${CHANNELS[id].about}.`] : [])).join("\n");
+export const channelGuide = (ids: string[]) => ids.flatMap((id) => (CHANNELS[id] ? [`- ${CHANNELS[id].name}: ${CHANNELS[id].about}.`] : [])).join("\n");
 /** Where any member can post. Here, whoever isn't an officer or a professional is saved without a name. */
 const MEMBER_CHANNELS = new Set(["1545263543811833996", "1485449847564800013"]);
 /** Busy with chat, so its messages are handled together, up to an hour later. */
