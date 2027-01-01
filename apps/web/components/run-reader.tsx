@@ -130,7 +130,7 @@ export function RunReader({ days, day, follow, wakeups, children }: { days: stri
   return (
     <>
       <nav className="rr-days" aria-label="Days">
-        {days.map((d) => <Link key={d} href={`${path}?day=${d}`} scroll={false} aria-current={d === day && !made ? "page" : undefined} onClick={() => setMade(false)}>{date(d, { weekday: "short" })} {Number(d.slice(8))}</Link>)}
+        {days.map((d) => <Link key={d} href={`${path}?day=${d}`} prefetch={false} scroll={false} aria-current={d === day && !made ? "page" : undefined} onClick={() => setMade(false)}>{date(d, { weekday: "short" })} {Number(d.slice(8))}</Link>)}
         <button type="button" aria-pressed={made} onClick={() => setMade(!made)}>What it made</button>
       </nav>
       {made ? <div className="rr-made">{children}</div> : w ? <Wakeups wakeups={wakeups} w={w} go={setAt} /> : <p className="muted">Bringing in messages…</p>}
