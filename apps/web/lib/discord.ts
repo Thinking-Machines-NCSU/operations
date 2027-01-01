@@ -11,7 +11,17 @@ const DISCORD_EPOCH = 1420070400000n;
 export const CLUB_CHANNELS: Record<string, string> = {
   "1503838456487612466": "#officers",
   "1496279012606214174": "#announcements",
+  "1486569343859953774": "#onboarding",
+  "1552106308155609118": "#meeting-materials",
+  "1577096550537232475": "#uncs",
+  "1587501487594930407": "#research",
+  "1545263543811833996": "#opportunities",
+  "1485449847564800013": "#general",
 };
+/** Where any member can post. Here, whoever isn't an officer or a professional is saved without a name. */
+const MEMBER_CHANNELS = new Set(["1545263543811833996", "1485449847564800013"]);
+const PROFESSIONAL = /^professionals?$/i;
+export const A_MEMBER = "A member";
 
 export interface DiscordUser { id: string; username: string; global_name?: string | null; bot?: boolean }
 export interface DiscordMember { nick?: string | null }
@@ -34,6 +44,8 @@ function botToken() {
   return t;
 }
 
+class DiscordError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+
 async function discordGet<T>(path: string): Promise<T> {
   // Reads only, so retrying is safe: wait out rate limits and brief connection drops.
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -50,7 +62,7 @@ async function discordGet<T>(path: string): Promise<T> {
       await new Promise((r) => setTimeout(r, Math.ceil((body.retry_after ?? 1) * 1000)));
       continue;
     }
-    if (!res.ok) throw new Error(`Discord ${res.status} on ${path}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw new DiscordError(res.status, `Discord ${res.status} on ${path}: ${(await res.text()).slice(0, 200)}`);
     return (await res.json()) as T;
   }
   throw new Error(`Discord rate limit on ${path}`);
@@ -61,14 +73,48 @@ export const displayName = (u: DiscordUser) => u.global_name || u.username;
 export const messageUrl = (channelId: string, messageId: string) =>
   `https://discord.com/channels/${access.discordGuildId}/${channelId}/${messageId}`;
 
+async function professionalRoles() {
+  const roles = await discordGet<{ id: string; name: string }[]>(`/guilds/${access.discordGuildId}/roles`);
+  return roles.filter((r) => PROFESSIONAL.test(r.name.trim())).map((r) => r.id);
+}
+export const hasProfessionalRole = () => professionalRoles().then((r) => r.length > 0, () => false);
+
+/** The ones with the Officer or Professional role now. Someone who has left the server has neither. */
+async function namedPeople(ids: string[]) {
+  const professional = await professionalRoles();
+  if (!professional.length) throw new Error("There's no role called Professional in the Discord server, so the app can't tell whose names to keep.");
+  const named = new Set([access.discordOfficerRoleId, ...professional].filter(Boolean));
+  const found = new Set<string>();
+  for (let i = 0; i < ids.length; i += 5) {
+    await Promise.all(ids.slice(i, i + 5).map(async (id) => {
+      try {
+        const member = await discordGet<{ roles: string[] }>(`/guilds/${access.discordGuildId}/members/${id}`);
+        if (member.roles.some((r) => named.has(r))) found.add(id);
+      } catch (e) {
+        // Anything else stops the import: a name is never let through, or left out, because Discord was busy.
+        if (!(e instanceof DiscordError) || e.status !== 404) throw e;
+      }
+    }));
+  }
+  return found;
+}
+
+/** What the bot can see of each channel: its latest message's day, null if it sees none, or "blocked". */
+export const channelAccess = () => Promise.all(Object.entries(CLUB_CHANNELS).map(async ([id, name]) => {
+  try {
+    const [last] = await discordGet<DiscordMessage[]>(`/channels/${id}/messages?limit=1`);
+    return { name, sees: last ? new Date(last.timestamp) : null };
+  } catch { return { name, sees: "blocked" as const }; }
+}));
+
 /** Message text with <@id> mentions shown as @name, plus attachment names. */
-function messageText(m: DiscordMessage) {
+function messageText(m: DiscordMessage, isNamed: (u: DiscordUser) => boolean) {
   let text = m.content;
   for (const u of m.mentions ?? []) {
-    const name = u.member?.nick || displayName(u);
+    const name = isNamed(u) ? u.member?.nick || displayName(u) : "member";
     text = text.replaceAll(`<@${u.id}>`, `@${name}`).replaceAll(`<@!${u.id}>`, `@${name}`);
   }
-  const files = (m.attachments ?? []).map((a) => `[attachment: ${a.filename}]`);
+  const files = (m.attachments ?? []).map((a) => (isNamed(m.author) ? `[attachment: ${a.filename}]` : "[attachment]"));
   return [text, ...files].filter(Boolean).join("\n");
 }
 
@@ -77,7 +123,10 @@ export async function fetchChannelMessages(channelId: string, from: Date, to: Da
   const out: DiscordMessage[] = [];
   let after = snowflakeAt(from);
   for (let page = 0; page < 50; page++) {
-    const batch = await discordGet<DiscordMessage[]>(`/channels/${channelId}/messages?limit=100&after=${after}`);
+    const batch = await discordGet<DiscordMessage[]>(`/channels/${channelId}/messages?limit=100&after=${after}`).catch((e) => {
+      if (e instanceof DiscordError && e.status === 403) throw new Error(`The bot can't read ${CLUB_CHANNELS[channelId] ?? "a channel"}. Give it View Channel and Read Message History there.`);
+      throw e;
+    });
     if (!batch.length) break;
     batch.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
     for (const m of batch) if (new Date(m.timestamp) < to) out.push(m);
@@ -92,16 +141,22 @@ export async function fetchChannelMessages(channelId: string, from: Date, to: Da
 /** Save messages as captures (idempotent on message id). Returns capture ids in message order. */
 export async function saveMessagesAsCaptures(messages: DiscordMessage[]): Promise<string[]> {
   if (!messages.length) return [];
+  const open = messages.filter((m) => MEMBER_CHANNELS.has(m.channel_id));
+  const people = open.flatMap((m) => [m, ...(m.referenced_message ? [m.referenced_message] : [])]).flatMap((m) => [m.author, ...(m.mentions ?? [])]).filter((u) => !u.bot);
+  const named = people.length ? await namedPeople([...new Set(people.map((u) => u.id))]) : new Set<string>();
   const rows = messages.map((m) => {
-    const replyTo = m.referenced_message ? `(replying to ${displayName(m.referenced_message.author)}: "${m.referenced_message.content.slice(0, 120)}")\n` : "";
+    // Left out here, where messages come in, so no one who reads them later ever gets the name. The link still leads to it.
+    const isNamed = (u: DiscordUser) => Boolean(u.bot) || !MEMBER_CHANNELS.has(m.channel_id) || named.has(u.id);
+    const by = (u: DiscordUser) => (isNamed(u) ? displayName(u) : A_MEMBER);
+    const replyTo = m.referenced_message ? `(replying to ${by(m.referenced_message.author)}: "${messageText(m.referenced_message, isNamed).slice(0, 120)}")\n` : "";
     return {
       source: "discord_channel" as const,
       externalRef: m.id,
-      author: displayName(m.author),
-      authorDiscordId: m.author.id,
+      author: by(m.author),
+      authorDiscordId: isNamed(m.author) ? m.author.id : null,
       channelId: m.channel_id,
       context: CLUB_CHANNELS[m.channel_id] ?? `#${m.channel_id}`,
-      text: replyTo + messageText(m),
+      text: replyTo + messageText(m, isNamed),
       url: messageUrl(m.channel_id, m.id),
       postedAt: new Date(m.timestamp),
       // Test imports aren't triaged by the live pipeline.
@@ -113,7 +168,7 @@ export async function saveMessagesAsCaptures(messages: DiscordMessage[]): Promis
     .values(rows)
     .onConflictDoUpdate({
       target: [captures.source, captures.externalRef],
-      set: { text: sql`excluded.text`, channelId: sql`excluded.channel_id` },
+      set: { text: sql`excluded.text`, channelId: sql`excluded.channel_id`, author: sql`excluded.author`, authorDiscordId: sql`excluded.author_discord_id` },
     })
     .returning({ id: captures.id, externalRef: captures.externalRef });
   const byRef = new Map(saved.map((r) => [r.externalRef, r.id]));

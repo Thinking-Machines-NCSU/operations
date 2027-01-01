@@ -11,6 +11,7 @@ import { missingRunSettings } from "@/lib/agent/llm";
 import { nextWeek, weeksAround } from "@/lib/agent/next-week";
 import { formatCost } from "@/lib/cost";
 import { getDb } from "@/lib/db";
+import { channelAccess, hasProfessionalRole } from "@/lib/discord";
 import { itemSources } from "@/lib/items";
 import { goOn, startFirstWeek, stopWeek } from "./actions";
 
@@ -66,21 +67,25 @@ export default async function DeployPage({ searchParams }: { searchParams: Promi
 /** What's been brought in, and the button for the first week. */
 async function Ready({ again = false }: { again?: boolean }) {
   const db = getDb();
-  const [counts, [versions]] = await Promise.all([
+  const [counts, [versions], channels, professional] = await Promise.all([
     db.select({ source: captures.source, n: sql<number>`count(*)::int`, first: min(captures.postedAt) }).from(captures).where(inArray(captures.source, ["google_drive", "gmail", "linear", "github"])).groupBy(captures.source),
     db.select({ n: sql<number>`count(distinct (${driveSections.fileId}, ${driveSections.since}))::int`, docs: sql<number>`count(distinct ${driveSections.fileId})::int` }).from(driveSections).where(isNotNull(driveSections.until)),
+    channelAccess(),
+    hasProfessionalRole(),
   ]);
   const of = (source: string) => counts.find((c) => c.source === source), since = (source: string) => { const c = of(source); return c?.first ? `${c.n.toLocaleString()} since ${day(c.first.toLocaleDateString("en-CA", { timeZone: "America/New_York" }))}` : "none yet"; };
   // The latest semester to have started: over winter break, that's still the fall.
   const today = clubToday(), year = Number(today.slice(0, 4));
   const semester = [`${year}-08-17`, `${year}-01-11`, `${year - 1}-08-17`].find((d) => d <= today)!;
+  const seen = channels.filter((c) => c.sees instanceof Date), unseen = channels.filter((c) => !seen.includes(c));
   const rows: [string, string, string][] = [
     ["Old versions of docs", versions?.n ? `${versions.n} of ${versions.docs} docs` : "none yet", "Run importHistory in Apps Script until its log says Done."],
     ["Drive changes and comments", since("google_drive"), "Comes in with the same import."],
     ["Email", since("gmail"), "Comes in by itself."],
     ["Linear", since("linear"), "Upload the file under Test runs, Bring in Linear."],
     ["GitHub", since("github"), "Background only. The agent doesn't act on it."],
-    ["Discord", "read when a week runs", "Nothing to do."],
+    ["Discord", seen.length ? seen.map((c) => c.name).join(", ") : "no channels", unseen.length ? `Can't see messages in ${unseen.map((c) => c.name).join(", ")}. Give the bot View Channel and Read Message History there.` : "The bot can read them all."],
+    ["Names in #general and #opportunities", professional ? "officers and professionals only" : "no Professional role found", professional ? "Everyone else shows as \"A member\"." : "Weeks won't run until the server has a role called Professional."],
   ];
   return (
     <>

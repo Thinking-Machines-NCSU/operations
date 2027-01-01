@@ -158,7 +158,7 @@ const RULES = `Standing rules are the other thing you can fix here: memories abo
 
 const WEEK = `The week is over. This is your weekly reflection: look back at your own work so you don't make the same mistakes again.
 
-Compare what you did with how things turned out. What did you get wrong, miss, do twice, or have to fix later, in your daily reviews or because an officer did? What did people have to ask for again, or do themselves, that you could have had ready? Which of your lessons did you follow, and did it help? Then look at how the club worked: what did people do differently this week, and what worked or didn't?
+Compare what you did with how things turned out. What did you get wrong, miss, do twice, or have to fix later, in your daily reviews or because an officer did? What did people have to ask for again, or do themselves, that you could have had ready? Which of your lessons did you follow, and did it help? Then look at how the club worked: what did people do differently this week, and what worked or didn't? What did members' messages show about how the club is doing for them: what they liked, what put them off, what they kept asking for? Write that in the week's text, as what it means for the club and not who said it, with how many said so. One message isn't a trend, and saying nothing is better than guessing.
 
 ${LESSONS}
 
@@ -168,7 +168,7 @@ Look things up if you need to. When you're done, call save_reflection once. If t
 
 const SEMESTER = `The semester is over. Look back at all of it, from what you wrote each week.
 
-What kept coming back? Which lessons really changed how you worked, and which didn't? What would you want to know on the first day of next semester, when some officers are new? Keep lessons that will still matter then, and drop the ones that were only about this semester's people, dates or projects.
+What kept coming back? Which lessons really changed how you worked, and which didn't? What would you want to know on the first day of next semester, when some officers are new? What did members respond to over the semester, and what should officers do more of, less of or differently because of it? Keep lessons that will still matter then, and drop the ones that were only about this semester's people, dates or projects.
 
 ${LESSONS}
 
