@@ -20,6 +20,8 @@ export const CLUB_CHANNELS: Record<string, string> = {
 };
 /** Where any member can post. Here, whoever isn't an officer or a professional is saved without a name. */
 const MEMBER_CHANNELS = new Set(["1545263543811833996", "1485449847564800013"]);
+/** Busy with chat, so its messages are handled together, up to an hour later. */
+export const SLOW_CHANNELS = new Set(["1485449847564800013"]);
 const PROFESSIONAL = /^professionals?$/i;
 export const A_MEMBER = "A member";
 

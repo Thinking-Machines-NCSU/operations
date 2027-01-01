@@ -3,7 +3,7 @@ import { calendarEvents, captures, clubActivity, clubBriefs, clubItems, driveFil
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
-import { CLUB_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
+import { CLUB_CHANNELS, SLOW_CHANNELS, fetchChannelMessages, saveMessagesAsCaptures } from "../discord";
 import { affectedItems } from "../drive/affected";
 import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
@@ -35,6 +35,8 @@ export const RUN_SOURCES: Record<string, string> = { ...CLUB_CHANNELS, [DRIVE_CH
 const TZ = "America/New_York";
 /** Messages posted within this long of a batch's first message are handled together, as they would be live. */
 const BATCH_MINUTES = 15;
+/** #general is mostly chat, so it can wait longer. */
+const SLOW_MINUTES = 60;
 /** Earlier messages shown as context with each batch's new ones. */
 const CONTEXT_MESSAGES = 20;
 /** Older messages loaded before the first day, for search and context. Discord doesn't charge for reading them. */
@@ -425,20 +427,32 @@ function numberMessages(msgs: Capture[], kept: Map<string, string>): MessageRef[
 
 /**
  * Splits messages (oldest first) into batches. A batch opens with a message and takes everything posted in the next
- * BATCH_MINUTES. `key` is when it opened, Eastern time; `at` is its last message, which is "now" for the agent.
+ * BATCH_MINUTES. Ones in a slow channel don't wake the agent right away: they wait up to SLOW_MINUTES, and go along if
+ * something else wakes it first. `key` is when it opened, Eastern time; `at` is its last message, which is "now" for
+ * the agent.
  */
-export function splitIntoBatches<T extends { capture: Pick<Capture, "postedAt" | "createdAt"> }>(refs: T[]) {
+export function splitIntoBatches<T extends { capture: Pick<Capture, "postedAt" | "createdAt" | "channelId"> }>(refs: T[]) {
   const batches: { key: string; at: Date; opened: number; refs: T[] }[] = [];
+  const time = (r: T) => r.capture.postedAt ?? r.capture.createdAt;
+  const open = (by: T, all: T[]) => batches.push({ key: `${dayKey(time(by))} ${timeLabel(time(by))}`, at: time(all.at(-1)!), opened: time(by).getTime(), refs: all });
+  let waiting: T[] = [];
+  const handleWaiting = () => { if (waiting.length) open(waiting[0]!, waiting); waiting = []; };
   for (const r of refs) {
-    const at = r.capture.postedAt ?? r.capture.createdAt;
-    const open = batches.at(-1);
-    if (open && at.getTime() - open.opened < BATCH_MINUTES * 60_000) {
-      open.refs.push(r);
-      open.at = at;
+    const at = time(r);
+    // A day's messages are all handled before its review.
+    if (waiting.length && (at.getTime() - time(waiting[0]!).getTime() >= SLOW_MINUTES * 60_000 || dayKey(at) !== dayKey(time(waiting[0]!)))) handleWaiting();
+    const last = batches.at(-1);
+    if (!waiting.length && last && at.getTime() - last.opened < BATCH_MINUTES * 60_000) {
+      last.refs.push(r);
+      last.at = at;
+    } else if (SLOW_CHANNELS.has(r.capture.channelId ?? "")) {
+      waiting.push(r);
     } else {
-      batches.push({ key: `${dayKey(at)} ${timeLabel(at)}`, at, opened: at.getTime(), refs: [r] });
+      open(r, [...waiting, r]);
+      waiting = [];
     }
   }
+  handleWaiting();
   return batches;
 }
 
