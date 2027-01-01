@@ -61,7 +61,7 @@ function cardsOf(input: string): Card[] {
   for (const line of input.split("\n")) {
     const name = HEADINGS.find(([re]) => re.test(line))?.[1];
     if (!name) found.at(-1)!.lines.push(line);
-    else found.push({ name, lines: name === "What it was asked" ? [line] : [] });
+    else found.push({ name, lines: name === "What it was asked" || name === "Time" ? [line] : [] });
   }
   const cards = new Map<string, Card>();
   for (const { name, lines } of found) {
