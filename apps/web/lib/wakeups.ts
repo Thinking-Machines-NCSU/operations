@@ -66,5 +66,3 @@ export function wakeups(steps: TestStep[]): Wakeup[] {
     };
   });
 }
-
-export const lookupsIn = (all: Wakeup[]) => all.flatMap((w) => w.turns).flatMap((t) => t.calls).flatMap((c) => (c.lookup ? [c.lookup] : []));
