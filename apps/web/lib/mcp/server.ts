@@ -12,6 +12,7 @@ import { Problem } from "../answer";
 import { addToPage, changeMeeting, changeSection, meetingList, planMeeting, readMeeting, rewritePage } from "./meetings";
 import { changeDraft, sendDraft, takeBackDraft, writeDraft } from "./drafts";
 import { newTopic, readTranscript, tick } from "./meetings";
+import { listRuns, readRun } from "./runs";
 import { create, meetingId, update } from "./write";
 
 const INSTRUCTIONS = `This is the shared memory and task list of Thinking Machines, the AI club at NC State. The person you're helping is one of its officers.
@@ -119,6 +120,21 @@ export function createClubServer(session: AgentSession | null, /** Whether it ma
   server.registerTool("agent_spending", {
     title: "OpenRouter spending", description: "What the club's own agent (DeepSeek, through OpenRouter) costs: the balance left, the total spent so far, spending today, this week and this month, and the latest runs.", annotations: reads,
   }, () => run(() => spendingReport()));
+
+  // Test runs are for admins, as in the app, and only for an agent they run themselves.
+  if (sends && session?.officer.isAdmin) {
+    server.registerTool("list_test_runs", {
+      title: "List test runs", description: "Test runs of the club's own agent, newest first: dates, status, cost and what each one read.",
+      inputSchema: { limit: z.number().int().min(1).max(100).default(20) }, annotations: reads,
+    }, (a) => run(() => listRuns(a.limit)));
+    server.registerTool("read_test_run", {
+      title: "Read a test run", description: "A test run's log. Without wakeup or find: its cost by kind of work, and every wakeup with what it did. With wakeup: everything the agent was given, thought and did then. With find: every line with those words.",
+      inputSchema: {
+        run: z.string().max(300).default("latest").describe("Its id from list_test_runs or its web address, or \"latest\"."),
+        wakeup: z.number().int().min(1).optional().describe("Its number in the list of wakeups."), find: z.string().trim().min(2).max(200).optional(), page: z.number().int().min(1).default(1),
+      }, annotations: reads,
+    }, (a) => run(() => readRun(a)));
+  }
 
   server.registerTool("remember", {
     title: "Remember", description: "Saves one thing worth knowing later that isn't a task or event: a fact, contact, decision, conversation or idea (\"Idea: ...\"). Search first; update_memory if it's already there.",

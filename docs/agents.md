@@ -56,3 +56,7 @@ To follow a lead, the agent reads a ref (`lib/agent/trail.ts`): a message with w
 The run's page lists everything each search found: what went to the model, what was left out, and why. The other choices use one kind alone, or replay the dates twice to compare them. The app's chat and officers' own agents still use word search.
 
 `lib/agent/meaning.ts` sends each doc section, message and item once to OpenAI's `text-embedding-3-small` through OpenRouter, with passwords and keys taken out, and keeps the numbers in the `embeddings` table (pgvector). Long runs pause before Vercel's five-minute limit and go on while their page is open.
+
+## Test runs
+
+Admins' agents also get `list_test_runs` and `read_test_run`, to look into what the club's agent was given, thought and did in a test run. Other officers' agents don't see them.
