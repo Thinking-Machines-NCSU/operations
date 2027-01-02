@@ -9,6 +9,7 @@ import { DRIVE_CHANNEL } from "../drive/ingest";
 import { meetingSchedule } from "../drive/search";
 import { cleanSummary, docSummaryMessages } from "../drive/summarize";
 import { changesOnly } from "../drive/text";
+import { pastOfficers } from "./fall-officers";
 import { find, type Finder } from "./find";
 import { embedMissing } from "./meaning";
 import { noteRelated } from "./together";
@@ -505,7 +506,7 @@ export async function executeTestRun(runId: string) {
     const skip = run.live ? 0 : run.batchesDone;
     if (!run.batchesDone) await db.update(testRuns).set({ messageCount: { ...run.messageCount, ...Object.fromEntries(batches.map((b) => [b.key, b.refs.length])) } }).where(eq(testRuns.id, runId));
 
-    const team = await officerList();
+    const team = (!run.live && pastOfficers(run.fromDate)) || (await officerList());
     const hasMail = run.channelIds.includes(GMAIL_CHANNEL);
     const tools = [...TOOL_DEFS, ...LOOKUP_TOOL_DEFS.map((t) => (run.search === "combined" && t.function.name === "search" ? SEARCH_WITH_OPTIONS : t)), ...(hasMail ? MAIL_TOOL_DEFS : [])];
     const guide = channelGuide(run.channelIds);
