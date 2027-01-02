@@ -693,8 +693,10 @@ export async function executeTestRun(runId: string) {
       // The day's first wake-up rewrites the brief. It then stays the same all day, so it's cached with the rules.
       if (day !== briefDay) {
         const recent = seen.filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)) && !isOutside(emails, r.capture) && r.capture.author !== A_MEMBER);
+        // Changes from before the run started have no summary yet.
+        if (!(await sumUp(batch, recent))) return;
         const res = await callModel(batch, await briefMessages({
-          header, at, docs, previous: brief, items,
+          header, at, docs, previous: brief, items, docChanges: run.channelIds.includes(DRIVE_CHANNEL),
           github: repoLines(githubBefore(at).filter((r) => r.capture.postedAt! >= easternMidnight(addDays(day, -BRIEF_DAYS)))),
           messages: recent.map((r) => formatMessage(r.ref, r.capture, shortText(r.capture))).join("\n"),
         }), [], { think: false });
